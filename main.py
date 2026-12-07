@@ -33,11 +33,11 @@ MAX_BYTES = MAX_MB * 1024 * 1024
 UA = {"User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36"}
 START_TS = int(time.time())
 WORKERS = 3
-PLATFORMS = ["tiktok", "instagram", "facebook", "x", "pinterest", "snapchat", "direct"]
+PLATFORMS = ["tiktok", "instagram", "facebook", "x", "pinterest", "snapchat", "youtube", "direct"]
 PLAT_NAME = {"tiktok": "TikTok", "instagram": "Instagram", "facebook": "Facebook",
-             "x": "X (Twitter)", "pinterest": "Pinterest", "snapchat": "Snapchat", "direct": "Direct URL"}
+             "x": "X (Twitter)", "pinterest": "Pinterest", "snapchat": "Snapchat", "youtube": "YouTube", "direct": "Direct URL"}
 PLAT_ICON = {"tiktok": "🎵", "instagram": "📸", "facebook": "📘", "x": "✖️",
-             "pinterest": "📌", "snapchat": "👻", "direct": "🔗"}
+             "pinterest": "📌", "snapchat": "👻", "youtube": "▶️", "direct": "🔗"}
 DEFAULTS = {"free_daily": "10", "vip_daily": "50", "free_links": "2", "vip_links": "5",
             "maintenance": "0", "off": "", "ad": "", "force_channel": "", "workers": "3", "auto_backup": "1"}
 PL_FREE, PL_VIP = 3, 8          # أقصى عدد عناصر قائمة التشغيل/الألبوم في المرة
@@ -646,6 +646,7 @@ def platform_of(url):
     if dom("x.com", "twitter.com", "fxtwitter.com", "vxtwitter.com", "fixupx.com"): return "x"
     if dom("pinterest.com", "pin.it") or h.startswith("pinterest.") or ".pinterest." in h: return "pinterest"
     if dom("snapchat.com", "snap.com"): return "snapchat"
+    if dom("youtube.com", "youtu.be", "youtube-nocookie.com", "ssyoutube.com"): return "youtube"
     if urlparse(url).path.lower().endswith(VIDEO_EXT): return "direct"
     return None
 
@@ -1006,6 +1007,8 @@ def download(url, plat, kind, tmp):
     return path, typ
 
 def download_raw(url, plat, kind, tmp):
+    if plat == "youtube":
+        return yt_download(url, kind, tmp)
     if plat == "tiktok":
         try:
             return tikwm(url, kind, tmp)
@@ -1169,6 +1172,8 @@ def get_info(url, plat):
             info["height"] = 720 if d.get("hdplay") else 540
             if d.get("images"):
                 info["playlist"] = len(d["images"])
+        elif plat == "youtube":
+            info.update(yt_info(url))
         elif plat == "direct":
             ctype, size = head_info(url)
             info.update(title=os.path.basename(urlparse(url).path), ok=True)
@@ -1760,7 +1765,7 @@ def run_download(cid, mid, uid, key, kind):
     vip = is_vip(u)
     submit(0 if vip else 1, lambda: do_job(cid, status_mid, uid, key, kind, p))
 
-FINAL_REASONS = ("ig_private", "ig_404", "x_novideo", "audio_fail", "snap_none")
+FINAL_REASONS = ("ig_private", "ig_404", "x_novideo", "audio_fail", "snap_none", "yt_all_fail")
 
 def is_final(ex):
     s_ = str(ex)
@@ -1864,7 +1869,10 @@ def do_job(cid, mid, uid, key, kind, p):
             if sn:
                 edit_any(cid, mid, t(uid, "sending"))
             markup = kb([[B("📩 @" + BOT_USERNAME, url=BOT_LINK)]])
-            m_sent = send_media(cid, path, typ, title, markup, t(uid, "done_cap"))
+            cap_ = t(uid, "done_cap")
+            if plat == "youtube" and YT_LAST.get(url):
+                cap_ = cap_ + "\n" + t(uid, "yt_src") % YT_LAST.get(url)
+            m_sent = send_media(cid, path, typ, title, markup, cap_)
             fid, ft = msg_fid(m_sent, typ)
             hid = add_history(uid, plat, kind if kind != "pl" else "video", title, url, ok=True,
                               fid=fid, ftype=ft, size=os.path.getsize(path))
@@ -2052,6 +2060,7 @@ def settings_view(uid):
     qn = {"ask": L("q_ask"), "hd": L("q_hd_n"), "lite": L("q_lite_n"), "best": L("q_best_n")}
     return L("set_head"), kb([
         [B(L("s_notif") % (L("s_on") if u["notify"] else L("s_off")), "st:notif")],
+        *([[B(L("yt_set"), "st:yt")]] if is_admin(uid) else []),
         [B(L("s_status") % (L("s_on") if u["status_notify"] else L("s_off")), "st:sn")],
         [B(L("s_qual") % qn.get(u["quality"], u["quality"]), "st:qual")],
         [B(L("b_nc"), "m:nc")],
@@ -2176,6 +2185,32 @@ def on_cb(c):
     if data.startswith("lg:"):
         q("UPDATE users SET lang=? WHERE id=?", (data[3:] if data[3:] in TX else "ar", uid), write=True)
         return reply(c, t(uid, "lang_set") + "\n\n" + t(uid, "menu_title"), main_menu(uid))
+    if data == "st:yt":
+        if not is_admin(uid):
+            return
+        return reply(c, *yt_view(uid))
+    if data.startswith("st:yt:"):
+        if not is_admin(uid):
+            return
+        parts = data.split(":")
+        act = parts[2] if len(parts) > 2 else ""
+        pv = parts[3] if len(parts) > 3 else ""
+        if act == "t" and pv in YT_PROVIDERS:
+            set_setting("yt_on_" + pv, "0" if yt_on(pv) else "1")
+            YT_FAILS.pop(pv, None)
+            YT_COOL_UNTIL.pop(pv, None)
+        elif act in ("u", "d") and pv in YT_PROVIDERS:
+            order = yt_order()
+            i = order.index(pv)
+            j = i - 1 if act == "u" else i + 1
+            if 0 <= j < len(order):
+                order[i], order[j] = order[j], order[i]
+                set_setting("yt_order", ",".join(order))
+        elif act == "r":
+            set_setting("yt_order", "")
+            for x in YT_PROVIDERS:
+                set_setting("yt_on_" + x, "1")
+        return reply(c, *yt_view(uid))
     if data == "m:set":
         return reply(c, *settings_view(uid))
     if data == "m:vip":
@@ -3303,6 +3338,361 @@ def on_text(m):
         bot.send_message(m.chat.id, t(uid, "slow"))
         return
     handle_links(m, m.text)
+
+# ================================================================
+# ========== إضافة V5: تحميل فيديوهات يوتيوب (YouTube) ==========
+# ================================================================
+# الترتيب: مواقع صاحب البوت الأول (بالترتيب اللي هو شايفه في الإعدادات)،
+# و yt-dlp آخر واحد احتياطي. كل مزوّد بيتفعّل/يتقفل من:
+#   الإعدادات > ⬇️ مزوّدو يوتيوب   (التغيير بيتحفظ في قاعدة البيانات فورًا)
+# أي مزوّد يفشل (حجب 403 / Cloudflare / مفيش لينكات / ملف كبير) بيتخطّى
+# بهدوء والتالي بيشتغل مكانه، والسبب بيتسجل في اللوج وبيوصل للمطور.
+from urllib.parse import quote, parse_qs
+
+YT_PROVIDERS = ["ssyoutube", "vidssave", "turboscribe", "ytdlp"]
+YT_DESC = {"ssyoutube": "ar.ssyoutube.com", "vidssave": "vidssave.com",
+           "turboscribe": "turboscribe.ai", "ytdlp": "yt-dlp (احتياطي)"}
+YT_SITES = {
+    "ssyoutube": {"get": "https://ar.ssyoutube.com/watch?v={vid}",
+                  "post": "https://savefrom.net/analyze/ajax",
+                  "ref": "https://ar.ssyoutube.com/"},
+    "vidssave": {"get": "https://vidssave.com/ar/yt?url={enc}",
+                 "post": "https://vidssave.com/ar/yt",
+                 "ref": "https://vidssave.com/ar/yt"},
+    "turboscribe": {"get": "https://turboscribe.ai/ar/downloader/youtube/video?url={enc}",
+                    "post": "https://turboscribe.ai/ar/downloader/youtube/video",
+                    "ref": "https://turboscribe.ai/ar/downloader/youtube/video"},
+}
+YT_LAST = {}          # آخر مزوّد نجح لكل رابط (بيظهر في كابشن الملف)
+YT_FAILS = {}         # أوقات فشل كل مزوّد
+YT_COOL_UNTIL = {}    # مزوّد فشل 3 مرات ورا بعض = تبريد مؤقت
+YT_COOL = 300         # ثواني التبريد
+
+
+def yt_order():
+    """ترتيب المزوّدين المحفوظ في قاعدة البيانات"""
+    raw = (setting("yt_order") or "").replace(" ", "")
+    lst = [x for x in raw.split(",") if x in YT_PROVIDERS]
+    for p in YT_PROVIDERS:
+        if p not in lst:
+            lst.append(p)
+    return lst
+
+
+def yt_on(p):
+    return (setting("yt_on_" + p) or "1") != "0"
+
+
+def yt_enabled():
+    return [p for p in yt_order() if yt_on(p)]
+
+
+def yt_cooling(p):
+    return YT_COOL_UNTIL.get(p, 0) > time.time()
+
+
+def yt_mark_fail(p):
+    n = time.time()
+    lst = [x for x in YT_FAILS.get(p, []) if n - x < 900]
+    lst.append(n)
+    YT_FAILS[p] = lst[-10:]
+    if len(lst) >= 3:
+        YT_COOL_UNTIL[p] = n + YT_COOL
+
+
+def yt_mark_ok(p):
+    YT_FAILS.pop(p, None)
+    YT_COOL_UNTIL.pop(p, None)
+
+
+def yt_vid(url):
+    """رقم الفيديو من أي شكل لينك يوتيوب"""
+    try:
+        u = urlparse(url)
+        h = (u.hostname or "").lower()
+        if h == "youtu.be" or h.endswith(".youtu.be"):
+            v = u.path.strip("/").split("/")[0]
+            return v if re.match(r"^[A-Za-z0-9_-]{6,}$", v or "") else None
+        qs = parse_qs(u.query)
+        if qs.get("v"):
+            v = qs["v"][0]
+            return v if re.match(r"^[A-Za-z0-9_-]{6,}$", v or "") else None
+        m = re.search(r"/(?:shorts|embed|live|v|watch)/([A-Za-z0-9_-]{6,})", u.path or "")
+        if m:
+            return m.group(1)
+    except Exception:
+        pass
+    return None
+
+
+def yt_canon(url):
+    v = yt_vid(url)
+    return ("https://www.youtube.com/watch?v=" + v) if v else url
+
+
+def yt_links_from(text):
+    """كل لينكات الميديا المباشرة اللي في صفحة/رد JSON"""
+    t_ = (text or "").replace("\\/", "/").replace("\\u0026", "&")
+    t_ = t_.replace("&amp;", "&").replace("\\u003d", "=").replace("\\u003f", "?")
+    out = []
+    for m in re.findall(r"https?://[^\s\"'<>\\]+", t_):
+        low = m.lower()
+        if ("googlevideo.com" in low or ".mp4" in low or ".m4a" in low or ".webm" in low
+                or "mime=video" in low or "mime=audio" in low):
+            m = m.rstrip(",;)]")
+            if len(m) > 40 and m not in out:
+                out.append(m)
+    return out
+
+
+def yt_pick(links, kind):
+    """أفضل لينك حسب النوع المطلوب (فيديو / صوت)"""
+    def score(link):
+        low = link.lower()
+        s = 0
+        if "googlevideo.com" in low:
+            s += 100
+        if kind == "audio":
+            if ".m4a" in low or "mime=audio" in low or "itag=140" in low:
+                s += 60
+            if "mime=video" in low or ".mp4" in low:
+                s -= 20
+        else:
+            if "mime=video" in low or ".mp4" in low or "itag=22" in low or "itag=18" in low:
+                s += 60
+            if "mime=audio" in low or ".m4a" in low or "itag=140" in low:
+                s -= 80
+        m = re.search(r"[?&](?:clen|content-length|size|filesize)=(\d+)", low)
+        if m:
+            s += min(30.0, int(m.group(1)) / 5000000.0)
+        return s
+    if not links:
+        return None
+    return max(links, key=score)
+
+
+def yt_blocked(r):
+    """هل الرد صفحة حجب/تحقق بدل صفحة تحميل؟ بيرجع سبب أو نص فاضي"""
+    if r.status_code in (401, 403, 429, 451, 503):
+        return "http %d" % r.status_code
+    low = (r.text or "")[:5000].lower()
+    if "just a moment" in low or "cf-browser-verification" in low or "attention required" in low:
+        return "cloudflare"
+    if "captcha" in low and len(r.text or "") < 8000:
+        return "captcha"
+    if "enable javascript" in low and len(r.text or "") < 4000:
+        return "js only"
+    return ""
+
+
+def yt_grab(link, kind, tmp, tag):
+    """تنزيل لينك ميديا مباشر (بحد أقصى حجم تليجرام)"""
+    ext = ".m4a" if kind == "audio" else ".mp4"
+    low = link.lower()
+    if ".webm" in low:
+        ext = ".webm"
+    elif kind == "audio" and ".mp3" in low:
+        ext = ".mp3"
+    path = os.path.join(tmp, "yt_%s%s" % (tag, ext))
+    last = ""
+    for attempt in (0, 1):
+        u = link
+        if attempt == 1:
+            # بعض لينكات جوجل بترفض لو فيها range: بنجرب من غيرها
+            u2 = re.sub(r"([?&])range=[^&]*", r"\1", link)
+            if u2 == link:
+                break
+            u = u2
+        try:
+            with requests.get(u, stream=True, timeout=90, headers=UA) as r:
+                if r.status_code in (401, 403):
+                    last = "http %d" % r.status_code
+                    continue
+                if r.status_code != 200:
+                    raise Fail("http %s" % r.status_code)
+                total = int(r.headers.get("Content-Length") or 0)
+                if total > MAX_BYTES:
+                    raise Fail("big")
+                n = 0
+                with open(path, "wb") as fh:
+                    for c in r.iter_content(262144):
+                        n += len(c)
+                        if n > MAX_BYTES:
+                            raise Fail("big")
+                        fh.write(c)
+                        if total:
+                            progress(n * 100 / total)
+                if n < 10240:
+                    raise Fail("empty file")
+                return path
+        except Fail:
+            raise
+        except Cancelled:
+            raise
+        except Exception as ex:
+            last = str(ex)[:60]
+    raise Fail("dl: " + (last or "failed"))
+
+
+def yt_provider_site(name, url, kind, tmp):
+    """مزوّد من المواقع: بنجيب الصفحة، ولو مفيش لينكات بنجرب POST، وبعدين ننزّل"""
+    cfg = YT_SITES[name]
+    canon = yt_canon(url)
+    vid = yt_vid(url) or ""
+    if not vid and "{vid}" in (cfg.get("get") or ""):
+        raise Fail("no video id")
+    links = []
+    ref = cfg.get("ref") or ""
+    hdr = dict(UA)
+    if ref:
+        hdr["Referer"] = ref
+    try:
+        r = requests.get(cfg["get"].format(vid=quote(vid, safe=""), enc=quote(canon, safe="")),
+                         headers=hdr, timeout=30, allow_redirects=True)
+        bad = yt_blocked(r)
+        if bad:
+            raise Fail("page " + bad)
+        links += yt_links_from(r.text)
+    except Fail:
+        raise
+    except Exception as ex:
+        raise Fail("page: %s" % str(ex)[:60])
+    if not links:
+        try:
+            r = requests.post(cfg["post"], data={"url": canon, "ajax": "1", "lang": "ar"},
+                              headers=dict(hdr, **{"X-Requested-With": "XMLHttpRequest"}),
+                              timeout=35)
+            bad = yt_blocked(r)
+            if bad:
+                raise Fail("analyze " + bad)
+            body = r.text or ""
+            try:
+                j = r.json()
+            except Exception:
+                j = None
+            if isinstance(j, dict):
+                if j.get("type") not in (None, "success", "ok"):
+                    raise Fail("analyze: %s" % str(j.get("type"))[:40])
+                links += yt_links_from(json.dumps(j, ensure_ascii=False))
+            links += yt_links_from(body)
+        except Fail:
+            raise
+        except Exception as ex:
+            raise Fail("analyze: %s" % str(ex)[:60])
+    link = yt_pick(links, kind)
+    if not link:
+        raise Fail("no links")
+    return yt_grab(link, kind, tmp, name[:3]), ("audio" if kind == "audio" else "video")
+
+
+def yt_provider_ytdlp(url, kind, tmp):
+    return ytdlp(url, kind, tmp)
+
+
+YT_FUNCS = {"ssyoutube": lambda u, k, t_: yt_provider_site("ssyoutube", u, k, t_),
+            "vidssave": lambda u, k, t_: yt_provider_site("vidssave", u, k, t_),
+            "turboscribe": lambda u, k, t_: yt_provider_site("turboscribe", u, k, t_),
+            "ytdlp": yt_provider_ytdlp}
+
+
+def yt_download(url, kind, tmp):
+    """يجرّب المزوّدين بالترتيب: مواقع صاحب البوت الأول، و yt-dlp احتياطي أخير"""
+    reasons = []
+    for p in yt_enabled():
+        if yt_cooling(p):
+            reasons.append("%s: cooldown" % p)
+            continue
+        try:
+            path, typ = YT_FUNCS[p](url, kind, tmp)
+            if not path or not os.path.exists(path) or os.path.getsize(path) < 1024:
+                raise Fail("empty file")
+            yt_mark_ok(p)
+            YT_LAST[url] = YT_DESC.get(p, p)
+            log.info("youtube %s: served by %s", url[:60], p)
+            return path, typ
+        except Cancelled:
+            raise
+        except Exception as ex:
+            if str(ex) == "big":
+                raise
+            why = re.sub(r"\s+", " ", str(ex))[:70]
+            reasons.append("%s: %s" % (p, why))
+            yt_mark_fail(p)
+            log.info("youtube provider %s failed: %s", p, why)
+    raise Fail("youtube failed: " + (" | ".join(reasons) or "no provider enabled"),
+               user="yt_all_fail")
+
+
+def yt_info(url):
+    """معلومات الفيديو للكارت: العنوان والغلاف من oEmbed (بيشتغل غالبًا)،
+    وبعدها محاولة سريعة من yt-dlp للمدة والأحجام (لو اتحجب بنكمل من غيره)"""
+    info = {"title": "", "duration": None, "thumb": "", "height": 0, "sizes": {}, "photo": False, "ok": False}
+    try:
+        r = requests.get("https://www.youtube.com/oembed",
+                         params={"url": yt_canon(url), "format": "json"}, headers=UA, timeout=12)
+        if r.status_code == 200:
+            d = r.json()
+            info.update(title=d.get("title") or "", thumb=d.get("thumbnail_url") or "", ok=True)
+    except Exception as ex:
+        log.info("yt oembed: %s", ex)
+    try:
+        i, npl = ytinfo(yt_canon(url), timeout=10)
+        apply_ytinfo(info, i, npl)
+    except Exception as ex:
+        log.info("yt info ytdlp: %s", ex)
+    if info.get("duration") and "audio" not in info["sizes"]:
+        info["sizes"]["audio"] = int(info["duration"] * 128000 / 8)
+    return info
+
+
+def yt_view(uid):
+    """شاشة الإعدادات: ترتيب المزوّدين وتشغيل/إيقاف كل واحد"""
+    L = lambda k: t(uid, k)
+    order = yt_order()
+    lines = [L("yt_head")]
+    for i, p in enumerate(order, 1):
+        mark = "✅" if yt_on(p) else "⛔"
+        extra = L("yt_cool") if yt_cooling(p) else ""
+        lines.append("%d. %s <b>%s</b> — %s%s" % (i, mark, e(YT_DESC.get(p, p)),
+                                                  L("yt_st_on") if yt_on(p) else L("yt_st_off"), extra))
+    lines.append("\n" + L("yt_note"))
+    rows = []
+    for p in order:
+        rows.append([B(("✅ " if yt_on(p) else "⛔ ") + YT_DESC.get(p, p), "st:yt:t:" + p),
+                     B("⬆️", "st:yt:u:" + p), B("⬇️", "st:yt:d:" + p)])
+    rows.append([B(L("yt_reset"), "st:yt:r")])
+    rows.append([B(L("b_set"), "m:set"), B(L("b_home"), "m:home")])
+    return "\n".join(lines), kb(rows)
+
+
+TX["ar"].update({
+    "yt_set": "⬇️ مزوّدو يوتيوب",
+    "yt_head": "⬇️ <b>مزوّدو تحميل يوتيوب</b>\n\nالبوت بيجرّب المزوّدين بالترتيب ده، وأول واحد ينجح هو اللي بيبعت الملف:",
+    "yt_note": ("اضغط على اسم المزوّد لتفعيله أو إيقافه، والأسهم ⬆️⬇️ لتغيير الترتيب. "
+                "الإعداد بيتحفظ فورًا في قاعدة البيانات ومحتاجش تعديل كود.\n"
+                "لو مزوّد فشل 3 مرات ورا بعض بيتوقف 5 دقايق لوحده وبعدها بيرجع تاني."),
+    "yt_reset": "🔄 رجّع الترتيب الافتراضي وشغّل الكل",
+    "yt_cool": " (متوقف مؤقتًا)",
+    "yt_st_on": "مفعّل ✅", "yt_st_off": "مقفول ⛔",
+    "yt_src": "المصدر: %s",
+    "r_yt_all_fail": ("كل مزوّدين يوتيوب فشلوا دلوقتي: المواقع ممكن تكون حاجبة السيرفر، "
+                      "أو يوتيوب رافض التحميل من IP السيرفر."),
+    "hint_youtube": ("\n\n💡 لو يوتيوب رافض التحميل من السيرفر، الحل ملف cookies.txt أو بروكسي — كلّم المطور."),
+})
+TX["en"].update({
+    "yt_set": "⬇️ YouTube providers",
+    "yt_head": "⬇️ <b>YouTube download providers</b>\n\nThe bot tries these in order and the first one that works sends the file:",
+    "yt_note": ("Tap a provider name to enable or disable it, and the arrows ⬆️⬇️ to change the order. "
+                "Saved in the database right away, no code editing needed.\n"
+                "A provider that fails 3 times in a row pauses itself for 5 minutes, then tries again."),
+    "yt_reset": "🔄 Default order, all on",
+    "yt_cool": " (paused for now)",
+    "yt_st_on": "ON ✅", "yt_st_off": "OFF ⛔",
+    "yt_src": "Source: %s",
+    "r_yt_all_fail": ("All YouTube providers failed right now: the sites may be blocking the server, "
+                      "or YouTube is refusing downloads from the server IP."),
+    "hint_youtube": ("\n\n💡 If YouTube refuses downloads from the server, the fix is a cookies.txt file or a proxy — ask the developer."),
+})
 
 # ====================== التشغيل ======================
 def startup_notice():
