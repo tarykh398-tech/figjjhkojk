@@ -2,4 +2,4 @@ pyTelegramBotAPI
 requests
 yt-dlp
 imageio-ffmpeg
-# ملاحظة: يوتيوب مش محتاج أي مكتبة زيادة — yt-dlp و imageio-ffmpeg موجودين بالفعل
+google-api-python-client

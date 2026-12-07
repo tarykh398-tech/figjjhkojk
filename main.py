@@ -728,6 +728,8 @@ def ytdlp_opts(fmt, tmp):
             "socket_timeout": 30, "retries": 3}
     if os.path.exists("cookies.txt"):
         opts["cookiefile"] = "cookies.txt"
+    if getattr(_tl, "proxy", None):
+        opts["proxy"] = _tl.proxy
     ff = ffmpeg_path()
     if ff:
         opts["ffmpeg_location"] = ff
@@ -1579,6 +1581,9 @@ def present_link(cid, uid, url, mode=None):
     if not safe_public_url(url):
         bot.send_message(cid, t(uid, "bad_link"))
         return
+    if yt_api_url(url):
+        bot.send_message(cid, yt_api_note(uid), reply_markup=main_menu(uid))
+        return
     plat = platform_of(url)
     if not plat:
         ctype, _ = head_info(url) if urlparse(url).scheme in ("http", "https") else ("", 0)
@@ -1652,6 +1657,8 @@ def card_text(uid, plat, info):
     lines = [L("card_head") % (PLAT_ICON[plat], PLAT_NAME[plat])]
     title = (info.get("title") or "").strip().replace("\n", " ")
     lines.append("%s: %s" % (L("c_title"), e(title[:90]) if title else L("unknown")))
+    if info.get("channel"):
+        lines.append("%s: %s" % (L("c_chan"), e(str(info["channel"])[:40])))
     lines.append("%s: %s" % (L("c_dur"), fmt_dur(info.get("duration")) or L("unknown")))
     if info.get("playlist"):
         lines.append("%s: %s" % (L("c_pl"), L("pl_n") % (info["playlist"], pl_k(uid, info))))
@@ -2210,7 +2217,26 @@ def on_cb(c):
             set_setting("yt_order", "")
             for x in YT_PROVIDERS:
                 set_setting("yt_on_" + x, "1")
+        elif act == "search":
+            if not yt_api_ready():
+                bot.send_message(cid, L("yt_no_key"))
+                return
+            return reply(c, *yt_search_start(uid))
+        elif act == "api":
+            return reply(c, yt_api_note(uid), kb([[B(L("b_set"), "st:yt"), B(L("b_home"), "m:home")]]))
         return reply(c, *yt_view(uid))
+    if data.startswith("ys:"):
+        if not is_admin(uid):
+            return
+        try:
+            _, tok, idx = data.split(":")
+            d = YT_SEARCH.get(tok)
+            it = d["items"][int(idx)]
+        except Exception:
+            return
+        if not d or d.get("uid") != uid:
+            return
+        return present_link(cid, uid, "https://www.youtube.com/watch?v=" + it["id"], None)
     if data == "m:set":
         return reply(c, *settings_view(uid))
     if data == "m:vip":
@@ -3334,6 +3360,8 @@ def on_text(m):
     md = MODE.get(uid)
     if md and (md.startswith("sup_") or md.startswith("fbnote:")):
         return support_input(m, uid, md)
+    if md == "ytsearch":
+        return yt_search_input(m, uid)
     if not rate_ok(uid, 1.5):
         bot.send_message(m.chat.id, t(uid, "slow"))
         return
@@ -3586,7 +3614,11 @@ def yt_provider_site(name, url, kind, tmp):
 
 
 def yt_provider_ytdlp(url, kind, tmp):
-    return ytdlp(url, kind, tmp)
+    _tl.proxy = YT_PROXY or None      # البروكسي ليوتيوب بس، باقي المنصات زي ما هي
+    try:
+        return ytdlp(url, kind, tmp)
+    finally:
+        _tl.proxy = None
 
 
 YT_FUNCS = {"ssyoutube": lambda u, k, t_: yt_provider_site("ssyoutube", u, k, t_),
@@ -3627,14 +3659,25 @@ def yt_info(url):
     """معلومات الفيديو للكارت: العنوان والغلاف من oEmbed (بيشتغل غالبًا)،
     وبعدها محاولة سريعة من yt-dlp للمدة والأحجام (لو اتحجب بنكمل من غيره)"""
     info = {"title": "", "duration": None, "thumb": "", "height": 0, "sizes": {}, "photo": False, "ok": False}
-    try:
-        r = requests.get("https://www.youtube.com/oembed",
-                         params={"url": yt_canon(url), "format": "json"}, headers=UA, timeout=12)
-        if r.status_code == 200:
-            d = r.json()
-            info.update(title=d.get("title") or "", thumb=d.get("thumbnail_url") or "", ok=True)
-    except Exception as ex:
-        log.info("yt oembed: %s", ex)
+    vid = yt_vid(url)
+    if yt_api_ready() and vid:
+        try:
+            d = yt_api_video(vid)
+            info.update(title=d.get("title") or "", duration=d.get("duration"),
+                        thumb=d.get("thumb") or "", ok=bool(d.get("title")))
+            if d.get("channel"):
+                info["channel"] = d["channel"]
+        except Exception as ex:
+            log.info("yt api video: %s", str(ex)[:90])
+    if not info.get("ok"):
+        try:
+            r = requests.get("https://www.youtube.com/oembed",
+                             params={"url": yt_canon(url), "format": "json"}, headers=UA, timeout=12)
+            if r.status_code == 200:
+                d = r.json()
+                info.update(title=d.get("title") or "", thumb=d.get("thumbnail_url") or "", ok=True)
+        except Exception as ex:
+            log.info("yt oembed: %s", ex)
     try:
         i, npl = ytinfo(yt_canon(url), timeout=10)
         apply_ytinfo(info, i, npl)
@@ -3655,12 +3698,16 @@ def yt_view(uid):
         extra = L("yt_cool") if yt_cooling(p) else ""
         lines.append("%d. %s <b>%s</b> — %s%s" % (i, mark, e(YT_DESC.get(p, p)),
                                                   L("yt_st_on") if yt_on(p) else L("yt_st_off"), extra))
+    lines.append("\n" + (L("yt_api_on") if yt_api_ready() else L("yt_api_off")))
     lines.append("\n" + L("yt_note"))
     rows = []
     for p in order:
         rows.append([B(("✅ " if yt_on(p) else "⛔ ") + YT_DESC.get(p, p), "st:yt:t:" + p),
                      B("⬆️", "st:yt:u:" + p), B("⬇️", "st:yt:d:" + p)])
     rows.append([B(L("yt_reset"), "st:yt:r")])
+    if yt_api_ready():
+        rows.append([B(L("yt_search_b"), "st:yt:search")])
+    rows.append([B(L("yt_api_b"), "st:yt:api")])
     rows.append([B(L("b_set"), "m:set"), B(L("b_home"), "m:home")])
     return "\n".join(lines), kb(rows)
 
@@ -3693,6 +3740,242 @@ TX["en"].update({
                       "or YouTube is refusing downloads from the server IP."),
     "hint_youtube": ("\n\n💡 If YouTube refuses downloads from the server, the fix is a cookies.txt file or a proxy — ask the developer."),
 })
+
+# ---------- إضافة: YouTube Data API (معلومات وبحث بس — مش تحميل) ----------
+# مفتاح اختياري في متغير YOUTUBE_API_KEY. لو مش موجود، البوت شغال زي ما هو بالظبط
+# (المعلومات من oEmbed). الـ Data API بترجّع بيانات الفيديو فقط ومفيهاش أي تنزيل.
+YT_API_KEY = (os.environ.get("YOUTUBE_API_KEY", "") or os.environ.get("YT_API_KEY", "")).strip()
+YT_SEARCH = {}
+# بروكسي اختياري لـ yt-dlp (مثال: http://user:pass@host:port). لو فاضي مفيش أي تغيير
+YT_PROXY = os.environ.get("YT_PROXY", "").strip()
+
+
+def yt_api_ready():
+    return bool(YT_API_KEY)
+
+
+def yt_api_url(url):
+    """هل اللينك ده حاجة من قائمة الـ API/مكتبات/أدوات جوجل بدل لينك فيديو؟"""
+    try:
+        u = urlparse(url)
+        h = (u.hostname or "").lower()
+        p = (u.path or "").lower()
+        q = (u.query or "").lower()
+        if h.endswith("googleapis.com") and "/youtube/v3" in p:
+            return True
+        if h == "developers.google.com" and "youtube" in p:
+            return True
+        if h.endswith("youtube.com") and ("iframe_api" in p or "iframe_api" in q):
+            return True
+        if h == "studio.youtube.com" or h.endswith(".studio.youtube.com"):
+            return True
+        if h == "takeout.google.com":
+            return True
+        if h == "pypi.org" and "/project/" in p:
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def yt_api_note(uid):
+    return t(uid, "yt_api_note") + ("" if yt_api_ready() else "\n\n" + t(uid, "yt_api_note_nokey"))
+
+
+def yt_api_get(path, params):
+    """نداء YouTube Data API v3. بيستخدم مكتبة google-api-python-client لو موجودة،
+    وإلا نفس النداء بـ REST مباشرة (عشان البوت يشتغل حتى لو المكتبة مش متسطبة)"""
+    if not YT_API_KEY:
+        raise Fail("no api key")
+    p = dict(params)
+    p["key"] = YT_API_KEY
+    try:
+        from googleapiclient.discovery import build as _gbuild
+        lib = {k: v for k, v in p.items() if k != "key"}
+        yt = _gbuild("youtube", "v3", developerKey=YT_API_KEY, cache_discovery=False)
+        api = {"videos": yt.videos, "search": yt.search, "channels": yt.channels}.get(path)
+        if api is None:
+            raise Fail("bad path")
+        return api().list(**lib).execute()
+    except ImportError:
+        pass
+    except Fail:
+        raise
+    except Exception as ex:
+        log.info("yt api lib: %s", str(ex)[:90])
+    try:
+        r = requests.get("https://www.googleapis.com/youtube/v3/" + path, params=p, timeout=20)
+        if r.status_code != 200:
+            msg = ""
+            try:
+                msg = ((r.json().get("error") or {}).get("message") or "")[:90]
+            except Exception:
+                pass
+            raise Fail("api http %s %s" % (r.status_code, msg))
+        return r.json()
+    except Fail:
+        raise
+    except Exception as ex:
+        raise Fail("api: %s" % str(ex)[:70])
+
+
+def yt_iso_dur(s):
+    """PT1M5S -> 65 ثانية"""
+    m = re.match(r"P(?:(\d+)D)?T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?", s or "")
+    if not m:
+        return None
+    d, h, mi, se = [int(x or 0) for x in m.groups()]
+    return d * 86400 + h * 3600 + mi * 60 + se
+
+
+def yt_api_videos(ids):
+    """معلومات فيديو/فيديوهات بالـ IDs"""
+    r = yt_api_get("videos", {"part": "snippet,contentDetails", "id": ",".join(ids)})
+    out = []
+    for it in (r or {}).get("items") or []:
+        sn = it.get("snippet") or {}
+        cd = it.get("contentDetails") or {}
+        th = sn.get("thumbnails") or {}
+        thumb = ((th.get("maxres") or th.get("high") or th.get("medium") or th.get("default") or {}).get("url") or "")
+        out.append({"id": it.get("id") or "", "title": sn.get("title") or "",
+                    "channel": sn.get("channelTitle") or "", "thumb": thumb,
+                    "duration": yt_iso_dur(cd.get("duration") or ""),
+                    "published": (sn.get("publishedAt") or "")[:10]})
+    return out
+
+
+def yt_api_video(vid):
+    items = yt_api_videos([vid])
+    if not items:
+        raise Fail("api: no item")
+    return items[0]
+
+
+def yt_api_search(q, n=5):
+    r = yt_api_get("search", {"part": "snippet", "q": q, "type": "video", "maxResults": n})
+    items, ids = [], []
+    for it in (r or {}).get("items") or []:
+        vid = ((it.get("id") or {}).get("videoId")) or ""
+        if not vid:
+            continue
+        sn = it.get("snippet") or {}
+        th = sn.get("thumbnails") or {}
+        items.append({"id": vid, "title": sn.get("title") or "", "channel": sn.get("channelTitle") or "",
+                      "thumb": ((th.get("medium") or th.get("default") or {}).get("url") or ""), "duration": None})
+        ids.append(vid)
+    if ids:
+        try:
+            full = {x["id"]: x for x in yt_api_videos(ids)}
+            for it in items:
+                d = full.get(it["id"]) or {}
+                it["duration"] = d.get("duration")
+                if not it.get("thumb"):
+                    it["thumb"] = d.get("thumb") or ""
+        except Exception as ex:
+            log.info("yt api durations: %s", str(ex)[:80])
+    return items
+
+
+def yt_search_start(uid):
+    MODE[uid] = "ytsearch"
+    return t(uid, "yt_search_ask"), kb([[B(t(uid, "b_cancel"), "st:yt"), B(t(uid, "b_home"), "m:home")]])
+
+
+def yt_search_input(m, uid):
+    MODE.pop(uid, None)
+    cid = m.chat.id
+    q = (m.text or "").strip()[:120]
+    if not q:
+        bot.send_message(cid, t(uid, "yt_search_empty"))
+        return
+    if not yt_api_ready():
+        bot.send_message(cid, t(uid, "yt_no_key"))
+        return
+    wait = bot.send_message(cid, t(uid, "yt_search_go"))
+    try:
+        items = yt_api_search(q, 5)
+    except Exception as ex:
+        log.info("yt search failed: %s", str(ex)[:120])
+        try:
+            bot.delete_message(cid, wait.message_id)
+        except Exception:
+            pass
+        bot.send_message(cid, t(uid, "yt_search_fail") % e(str(ex)[:90]))
+        return
+    try:
+        bot.delete_message(cid, wait.message_id)
+    except Exception:
+        pass
+    if not items:
+        bot.send_message(cid, t(uid, "yt_search_none"))
+        return
+    n = time.time()
+    for k in [k for k, v in YT_SEARCH.items() if n - v["ts"] > 1800]:
+        YT_SEARCH.pop(k, None)
+    tok = secrets.token_hex(4)
+    YT_SEARCH[tok] = {"uid": uid, "items": items, "ts": n}
+    lines = [t(uid, "yt_search_head") % e(q)]
+    rows = []
+    for i, it in enumerate(items, 1):
+        lines.append("%d. %s\n   <i>%s · %s</i>" % (i, e((it.get("title") or "")[:80]),
+                                                   e((it.get("channel") or "")[:30]),
+                                                   fmt_dur(it.get("duration")) or "?"))
+        rows.append([B("%d. %s" % (i, (it.get("title") or "-")[:40]), "ys:%s:%d" % (tok, i - 1))])
+    rows.append([B(t(uid, "b_home"), "m:home")])
+    bot.send_message(cid, "\n".join(lines), reply_markup=kb(rows))
+
+
+TX["ar"].update({
+    "yt_api_b": "ℹ️ Data API بتنزّل فيديو؟",
+    "yt_api_on": "🔑 مفتاح Data API: متسجل ✅ (بيستخدم للبحث والمعلومات)",
+    "yt_api_off": "🔑 مفتاح Data API: مش متسجل (المعلومات من oEmbed)",
+    "yt_search_b": "🔍 بحث يوتيوب",
+    "yt_search_ask": "🔍 اكتب كلمة البحث عن فيديو يوتيوب:",
+    "yt_search_go": "🔍 ببحث في يوتيوب...",
+    "yt_search_head": "🔍 <b>نتايج البحث عن:</b> %s\n\nدوس على النتيجة عشان يفتح كارت التحميل:",
+    "yt_search_none": "🔍 مفيش نتايج للبحث ده.",
+    "yt_search_fail": "⚠️ البحث فشل: %s",
+    "yt_search_empty": "🔍 اكتب كلمة البحث الأول.",
+    "yt_no_key": "🔑 البحث محتاج مفتاح YouTube Data API في متغير YOUTUBE_API_KEY في الاستضافة.",
+    "yt_api_note": ("ℹ️ <b>دي مش لينكات تحميل</b>\n\n"
+                    "YouTube Data API (googleapis.com/youtube/v3) و developers.google.com/youtube/v3 "
+                    "و iframe_api و studio.youtube.com و takeout.google.com و مكتبات PyPI زي yt-dlp "
+                    "و google-api-python-client: دي حاجات معلومات وتطوير وتصدير بيانات، مش مصادر تنزيل فيديو.\n\n"
+                    "• Data API بترجّع معلومات بس: العنوان، المدة، القناة، الصورة، ونتايج البحث. "
+                    "مفيش فيها أي مسار بينزّل الفيديو، ومفيش API رسمي من يوتيوب للتنزيل.\n"
+                    "• iframe_api = مشغل مدمج في المواقع، studio = استوديو صاحب القناة، takeout = تصدير بيانات حسابك.\n\n"
+                    "التنزيل عندنا من المزوّدين اللي انت مختارهم في الإعدادات (ssyoutube / vidssave / turboscribe) "
+                    "وبعدهم yt-dlp. الـ Data API بتستخدمها هنا للبحث والمعلومات بس."),
+    "yt_api_note_nokey": ("\n\n🔑 لو عايز أشغّل البحث والمعلومات من الـ Data API، حط مفتاح في متغير "
+                          "YOUTUBE_API_KEY في الاستضافة (اختياري — البوت شغال من غيره)."),
+})
+TX["en"].update({
+    "yt_api_b": "ℹ️ Does the Data API download?",
+    "yt_api_on": "🔑 Data API key: set ✅ (used for search and metadata)",
+    "yt_api_off": "🔑 Data API key: not set (metadata comes from oEmbed)",
+    "yt_search_b": "🔍 YouTube search",
+    "yt_search_ask": "🔍 Type what to search for on YouTube:",
+    "yt_search_go": "🔍 Searching YouTube...",
+    "yt_search_head": "🔍 <b>Results for:</b> %s\n\nTap a result to open its download card:",
+    "yt_search_none": "🔍 No results for that search.",
+    "yt_search_fail": "⚠️ Search failed: %s",
+    "yt_search_empty": "🔍 Type a search word first.",
+    "yt_no_key": "🔑 Search needs a YouTube Data API key in the YOUTUBE_API_KEY variable.",
+    "yt_api_note": ("ℹ️ <b>These are not download links</b>\n\n"
+                    "YouTube Data API (googleapis.com/youtube/v3), developers.google.com/youtube/v3, "
+                    "iframe_api, studio.youtube.com, takeout.google.com and PyPI libraries such as yt-dlp "
+                    "and google-api-python-client are metadata, developer and data-export tools, not video download sources.\n\n"
+                    "• The Data API returns information only: title, duration, channel, thumbnail and search results. "
+                    "It has no path that downloads a video, and YouTube has no official download API.\n"
+                    "• iframe_api is an embed player, studio is the creator studio, takeout exports your own data.\n\n"
+                    "Downloads here come from the providers you chose in settings (ssyoutube / vidssave / turboscribe) "
+                    "and then yt-dlp. The Data API is used here for search and metadata only."),
+    "yt_api_note_nokey": ("\n\n🔑 To turn on Data API search and metadata, set a key in the YOUTUBE_API_KEY "
+                          "variable on the host (optional — the bot works without it)."),
+})
+
+TX["ar"]["c_chan"] = "📺 القناة"
+TX["en"]["c_chan"] = "📺 Channel"
 
 # ====================== التشغيل ======================
 def startup_notice():
