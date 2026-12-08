@@ -18,7 +18,7 @@ BOT_LINK = "https://t.me/" + BOT_USERNAME
 DEV = "https://t.me/elite_fx_editor"
 BOT_TOKEN = (os.environ.get("BOT_TOKEN", "").strip()
              or "9086596597:AAFs30gtRPSelugHQmMB4FfeoFiFhcO9Btg")
-VIDKRAKEN_API_KEY = os.environ.get("f49f203e-70a0-4889-8f92-13f959360c2a", "").strip()
+VIDKRAKEN_API_KEY = os.environ.get("f49f203e-70a0-4889-8f92-13f959360c2a", "f49f203e-70a0-4889-8f92-13f959360c2a").strip()
 VIDKRAKEN_API = "https://vidkraken.com/api/v2"
 # رقمك في تليجرام (اختياري): ADMIN_ID=8831078167 أو أكتر من واحد بفاصلة
 ADMIN_IDS = [int(x) for x in re.findall(r"\d{5,}", os.environ.get("ADMIN_ID", ""))]
