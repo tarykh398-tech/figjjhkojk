@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# ELITE DOWNLOAD 👑 V5 NEXT GENERATION  |  Telegram Media Downloader  |  pyTelegramBotAPI + SQLite
+# ELITE DOWNLOAD 👑 V4 ULTRA EDITION  |  Telegram Media Downloader  |  pyTelegramBotAPI + SQLite
 # TikTok / Instagram / Facebook / X / Pinterest / Snapchat / Direct URLs
 import os, re, io, json, glob, time, shutil, socket, logging, sqlite3, secrets, threading, queue
 import subprocess, tempfile, html, ipaddress, csv, signal
@@ -18,8 +18,8 @@ BOT_LINK = "https://t.me/" + BOT_USERNAME
 DEV = "https://t.me/elite_fx_editor"
 BOT_TOKEN = (os.environ.get("BOT_TOKEN", "").strip()
              or "9086596597:AAFs30gtRPSelugHQmMB4FfeoFiFhcO9Btg")
-# Vid Kraken (اختياري): مفتاح الـAPI. لو مش موجود المزوّد بيقفل خالص ومفيش أي رسالة خطأ جديدة.
-VIDKRAKEN_API_KEY = (os.environ.get("f49f203e-70a0-4889-8f92-13f959360c2a", "") or "").strip()
+VIDKRAKEN_API_KEY = os.environ.get("f49f203e-70a0-4889-8f92-13f959360c2a", "").strip()
+VIDKRAKEN_API = "https://vidkraken.com/api/v2"
 # رقمك في تليجرام (اختياري): ADMIN_ID=8831078167 أو أكتر من واحد بفاصلة
 ADMIN_IDS = [int(x) for x in re.findall(r"\d{5,}", os.environ.get("ADMIN_ID", ""))]
 DATA_DIR = os.environ.get("DATA_DIR", ".")
@@ -27,9 +27,6 @@ DB_FILE = os.path.join(DATA_DIR, "elite_pro.db")
 # فيديو الترحيب: حط الـ file_id في خانة WELCOME_VIDEO_ID في الاستضافة،
 # أو اكتبه هنا بين علامتي التنصيص لو الاستضافة مش بتاخد المتغيرات.
 WELCOME_VIDEO_FALLBACK = "BAACAgQAAxkBAANJaxOpgsQlAAEZEl5RvcA71P6Cyu_qAAKIIQAC1COhUCbGYwW6ufA-PQQ"
-# صورة الترحيب (البانر): ابعت الصورة للبوت وانت المطور (كصورة مش كملف)، انسخ الـ file_id وحطه هنا.
-# لو فاضي أو فشل، البوت بيبعت فيديو الترحيب، وبعده نص بس.
-WELCOME_PHOTO_FALLBACK = "PUT_WELCOME_PHOTO_FILE_ID_HERE"
 MAX_MB = 49
 MAX_BYTES = MAX_MB * 1024 * 1024
 UA = {"User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36"}
@@ -47,7 +44,7 @@ VIP_PLANS = (7, 30, 90, 365)    # مدد عضوية VIP بالأيام (للتو
 # أزرار مدد VIP في لوحة المطور: (كود، اسم، ثواني). كل زرار بيحط vip_until = الوقت الحالي + المدة
 VIP_DURATIONS = (("h", "⏱ ساعة", 3600), ("d", "📅 يوم", 86400), ("w", "🗓 أسبوع", 7 * 86400),
                  ("m", "🌙 شهر", 30 * 86400), ("q", "📆 3 شهور", 90 * 86400), ("y", "👑 سنة", 365 * 86400))
-BOT_VERSION = "V5 NEXT GENERATION"
+BOT_VERSION = "V4 ULTRA"
 
 class RedactFormatter(logging.Formatter):
     """يمنع ظهور التوكن في أي لوج"""
@@ -56,10 +53,6 @@ class RedactFormatter(logging.Formatter):
         tok = BOT_TOKEN
         if tok and tok != "PUT_YOUR_BOT_TOKEN_HERE":
             out = out.replace(tok, "***TOKEN***")
-        vk = globals().get("VIDKRAKEN_API_KEY") or ""
-        if len(vk) > 8:
-            out = out.replace(vk, "***VIDKRAKEN_KEY***")
-        out = re.sub(r"(?i)bearer\s+[A-Za-z0-9._\-]{16,}", "Bearer ***", out)
         return re.sub(r"\b\d{6,12}:[A-Za-z0-9_-]{30,}\b", "***TOKEN***", out)
 
 _fmt = RedactFormatter("%(asctime)s %(levelname)s %(message)s")
@@ -82,7 +75,7 @@ log = logging.getLogger("elite")
 TX = {
  "ar": {
   "welcome": ("🖤 ━━━━━━━━━━━━━━ 🖤\n"
-              "⚜️ <b>ELITE DOWNLOAD 👑</b> ⚜️\n"
+              "⚜️ <b>ELITE DOWNLOAD 👑  V4 ULTRA</b> ⚜️\n"
               "🖤 ━━━━━━━━━━━━━━ 🖤\n\n"
               "أهلاً بيك في أقوى بوت تحميل 👑\n\n"
               "🎵 TikTok  •  📸 Instagram  •  📘 Facebook\n"
@@ -202,7 +195,7 @@ TX = {
  },
  "en": {
   "welcome": ("🖤 ━━━━━━━━━━━━━━ 🖤\n"
-              "⚜️ <b>ELITE DOWNLOAD 👑</b> ⚜️\n"
+              "⚜️ <b>ELITE DOWNLOAD 👑  V4 ULTRA</b> ⚜️\n"
               "🖤 ━━━━━━━━━━━━━━ 🖤\n\n"
               "Welcome to the most powerful downloader 👑\n\n"
               "🎵 TikTok  •  📸 Instagram  •  📘 Facebook\n"
@@ -385,18 +378,6 @@ def db_open():
         ensure_col("history", "fid", "TEXT DEFAULT ''")
         ensure_col("history", "ftype", "TEXT DEFAULT ''")
         ensure_col("history", "size", "INTEGER DEFAULT 0")
-        _conn.executescript("""
-        CREATE TABLE IF NOT EXISTS tickets(
-            id INTEGER PRIMARY KEY AUTOINCREMENT, uid INTEGER, kind TEXT DEFAULT 'msg', text TEXT DEFAULT '',
-            url TEXT DEFAULT '', status TEXT DEFAULT 'open', ts INTEGER DEFAULT 0,
-            reply TEXT DEFAULT '', reply_ts INTEGER DEFAULT 0, seen INTEGER DEFAULT 0);
-        CREATE INDEX IF NOT EXISTS t_uid ON tickets(uid);
-        CREATE TABLE IF NOT EXISTS feedback(
-            id INTEGER PRIMARY KEY AUTOINCREMENT, uid INTEGER, hid INTEGER DEFAULT 0, ok INTEGER DEFAULT 1,
-            stars INTEGER DEFAULT 0, note TEXT DEFAULT '', ts INTEGER DEFAULT 0);
-        """)
-        ensure_col("users", "fb_ask", "INTEGER DEFAULT 1")
-        ensure_col("users", "fb_ts", "INTEGER DEFAULT 0")
         _conn.execute("CREATE INDEX IF NOT EXISTS h_ts ON history(ts)")
         _conn.execute("INSERT OR IGNORE INTO settings(k,v) VALUES('schema','2')")
         _conn.commit()
@@ -518,10 +499,6 @@ TX["en"].update({
   "fi_title": "ℹ️ <b>File info</b>\n\n🏷 %s\n🌐 Platform: %s\n🎞 Type: %s\n📦 Size: %s\n🕒 Date: %s\n🔗 %s",
   "fi_gone": "❌ File not found.",
 })
-TX["ar"].update({'b_sup': '\U0001f6df الدعم الفني', 'sup_title': '\U0001f6df <b>الدعم الفني</b>\n\nاختار اللي محتاجه:', 'sup_b_msg': '✉️ رسالة للمطور', 'sup_b_bug': '🐞 إبلاغ عن مشكلة تحميل', 'sup_b_link': '🔗 رابط لا يعمل', 'sup_b_my': '📋 بلاغاتي', 'sup_ask_msg': '✉️ اكتب رسالتك للمطور (رسالة واحدة):', 'sup_ask_bug': '🐞 اوصف مشكلة التحميل (اكتب الرابط واللي حصل):', 'sup_ask_link': '🔗 ابعت الرابط اللي مش شغال (ولو حابب اكتب ملاحظة معاه):', 'sup_sent': '✅ وصل بلاغك رقم #%d. هتلاقي الرد في 📋 بلاغاتي وهيجيلك إشعار.', 'sup_limit': '⏳ وصلت للحد اليومي للبلاغات (5). جرب بكرة.', 'sup_empty': 'مفيش بلاغات لسه.', 'sup_my_head': '📋 <b>بلاغاتي</b>\n', 'sup_st_open': '🟡 قيد المراجعة', 'sup_st_answered': '🟢 تم الرد', 'sup_st_closed': '⚪ مغلق', 'sup_reply_notice': '\U0001f6df <b>رد الدعم الفني على بلاغك #%d</b>\n\n%s', 'sup_short': '❌ الرسالة فاضية. ابعت نص.', 'fb_ask': '📝 هل نجحت عملية التحميل؟', 'fb_yes': '✅ نجحت', 'fb_no': '❌ فشلت', 'fb_off': '🔕 بلاش أسأل تاني', 'fb_stars': '⭐ قيّم الخدمة:', 'fb_note_b': '✍️ اكتب ملاحظة', 'fb_done_b': 'تم', 'fb_thanks': 'شكراً على تقييمك %s ❤️', 'fb_bug': '😔 آسفين. سجلنا بلاغ #%d تلقائياً وهنراجعه. تقدر تتابعه من \U0001f6df الدعم الفني.', 'fb_note_ask': '✍️ اكتب ملاحظتك (رسالة واحدة):', 'fb_note_ok': '✅ وصلت ملاحظتك، شكراً.', 'fb_off_ok': '🔕 تمام، مش هسألك بعد كده (تقدر ترجّعه من 🔔 مركز الإشعارات).', 'nc_f': '📝 سؤال تقييم بعد التحميل: %s'})
-TX["en"].update({'b_sup': '\U0001f6df Support', 'sup_title': '\U0001f6df <b>Support</b>\n\nChoose what you need:', 'sup_b_msg': '✉️ Message the developer', 'sup_b_bug': '🐞 Report a download problem', 'sup_b_link': '🔗 Link not working', 'sup_b_my': '📋 My reports', 'sup_ask_msg': '✉️ Write your message to the developer (one message):', 'sup_ask_bug': '🐞 Describe the download problem (include the link and what happened):', 'sup_ask_link': '🔗 Send the link that does not work (add a note if you like):', 'sup_sent': '✅ Your report #%d was received. The reply will show in 📋 My reports and you will get a notice.', 'sup_limit': '⏳ Daily report limit reached (5). Try again tomorrow.', 'sup_empty': 'No reports yet.', 'sup_my_head': '📋 <b>My reports</b>\n', 'sup_st_open': '🟡 Under review', 'sup_st_answered': '🟢 Answered', 'sup_st_closed': '⚪ Closed', 'sup_reply_notice': '\U0001f6df <b>Support reply to your report #%d</b>\n\n%s', 'sup_short': '❌ Empty message. Send some text.', 'fb_ask': '📝 Did the download work?', 'fb_yes': '✅ It worked', 'fb_no': '❌ It failed', 'fb_off': '🔕 Do not ask again', 'fb_stars': '⭐ Rate the service:', 'fb_note_b': '✍️ Write a note', 'fb_done_b': 'Done', 'fb_thanks': 'Thanks for your rating %s ❤️', 'fb_bug': '😔 Sorry. Report #%d was logged automatically and will be reviewed. Follow it from \U0001f6df Support.', 'fb_note_ask': '✍️ Write your note (one message):', 'fb_note_ok': '✅ Your note was received, thanks.', 'fb_off_ok': '🔕 Okay, I will not ask again (you can turn it back on in 🔔 Notification center).', 'nc_f': '📝 Rating question after download: %s'})
-TX["ar"]["help"] += "\n\n🛟 الدعم الفني: ابعت رسالة للمطور أو بلّغ عن مشكلة وتابع الرد من زر 🛟 الدعم الفني."
-TX["en"]["help"] += "\n\n🛟 Support: message the developer or report a problem, and follow the reply from the 🛟 Support button."
 TX["ar"]["ask_link_mp3"] = "🎵 ابعتلي رابط الفيديو، أو ابعت فيديو من عندك (لحد 20MB)، وأنا أطلّعلك الصوت MP3."
 TX["ar"]["ask_link_thumb"] = "🖼 ابعتلي رابط الفيديو، أو ابعت فيديو من عندك (لحد 20MB)، وأنا أجيبلك صورة الغلاف."
 TX["en"]["ask_link_mp3"] = "🎵 Send me the video link, or your own video (up to 20MB), and I will extract the MP3."
@@ -609,7 +586,7 @@ def add_history(uid, plat, kind, title, url, ok=True, fid="", ftype="", size=0):
 # ====================== النسخ الاحتياطي ======================
 def backup_bytes():
     out = {"backup_bot": BOT_USERNAME, "backup_version": 5, "backup_at": now()}
-    for tb in ("users", "history", "settings", "admins", "ratings", "admin_log", "tickets", "feedback"):
+    for tb in ("users", "history", "settings", "admins", "ratings", "admin_log"):
         out[tb] = [dict(r) for r in q("SELECT * FROM %s" % tb)]
     set_setting("last_backup", now())
     return json.dumps(out, ensure_ascii=False, indent=1).encode("utf-8")
@@ -618,7 +595,7 @@ def restore_backup(d):
     if not isinstance(d, dict) or "users" not in d:
         raise ValueError("bad backup")
     with DB_LOCK:
-        for tb in ("users", "history", "settings", "admins", "ratings", "admin_log", "tickets", "feedback"):
+        for tb in ("users", "history", "settings", "admins", "ratings", "admin_log"):
             rows = d.get(tb) or []
             if not isinstance(rows, list):
                 continue
@@ -652,7 +629,7 @@ def platform_of(url):
     if dom("x.com", "twitter.com", "fxtwitter.com", "vxtwitter.com", "fixupx.com"): return "x"
     if dom("pinterest.com", "pin.it") or h.startswith("pinterest.") or ".pinterest." in h: return "pinterest"
     if dom("snapchat.com", "snap.com"): return "snapchat"
-    if dom("youtube.com", "youtu.be", "youtube-nocookie.com", "ssyoutube.com"): return "youtube"
+    if dom("youtube.com", "youtu.be"): return "youtube"
     if urlparse(url).path.lower().endswith(VIDEO_EXT): return "direct"
     return None
 
@@ -734,8 +711,6 @@ def ytdlp_opts(fmt, tmp):
             "socket_timeout": 30, "retries": 3}
     if os.path.exists("cookies.txt"):
         opts["cookiefile"] = "cookies.txt"
-    if getattr(_tl, "proxy", None):
-        opts["proxy"] = _tl.proxy
     ff = ffmpeg_path()
     if ff:
         opts["ffmpeg_location"] = ff
@@ -1014,17 +989,92 @@ def download(url, plat, kind, tmp):
             return a, "audio"
     return path, typ
 
+def vidkraken_download(url, kind, tmp):
+    """تنزيل فيديو YouTube عبر VidKraken API مع انتظار اكتمال المهمة."""
+    if not VIDKRAKEN_API_KEY:
+        raise Fail("VIDKRAKEN_API_KEY is missing")
+
+    formats = {
+        "lite": "480",
+        "hd": "720",
+        "best": "1080",
+        "audio": "audio-mp3",
+    }
+    api_format = formats.get(kind, "360")
+    headers = {
+        "Authorization": "Bearer " + VIDKRAKEN_API_KEY,
+        "Content-Type": "application/json",
+    }
+
+    try:
+        r = requests.post(
+            VIDKRAKEN_API + "/download",
+            headers=headers,
+            json={"url": url, "format": api_format},
+            timeout=45,
+        )
+        try:
+            data = r.json()
+        except Exception:
+            data = {}
+        if r.status_code >= 400:
+            raise Fail("VidKraken API %s: %s" % (
+                r.status_code, data.get("error") or data.get("code") or r.text[:180]
+            ))
+        if not isinstance(data, dict):
+            raise Fail("VidKraken returned an invalid response")
+
+        # Some responses may include the CDN URL immediately.
+        download_url = data.get("downloadUrl")
+        job_id = data.get("jobId")
+
+        # Otherwise poll the asynchronous job until it is ready.
+        if not download_url and job_id:
+            deadline = time.time() + 360
+            while time.time() < deadline:
+                if getattr(_tl, "key", None) in CANCELLED:
+                    raise Cancelled()
+                time.sleep(3)
+                status_response = requests.get(
+                    VIDKRAKEN_API + "/download/" + str(job_id),
+                    headers={"Authorization": headers["Authorization"]},
+                    timeout=30,
+                )
+                try:
+                    status_data = status_response.json()
+                except Exception:
+                    status_data = {}
+                if status_response.status_code >= 400:
+                    raise Fail("VidKraken status %s: %s" % (
+                        status_response.status_code,
+                        status_data.get("error") or status_data.get("code") or status_response.text[:180]
+                    ))
+                status = str(status_data.get("status", "")).upper()
+                if status == "COMPLETED":
+                    download_url = status_data.get("downloadUrl")
+                    break
+                if status == "FAILED":
+                    raise Fail("VidKraken download failed: %s" % (
+                        status_data.get("errorCode") or status_data.get("error") or "unknown error"
+                    ))
+            if not download_url:
+                raise Fail("VidKraken download timed out")
+
+        if not download_url:
+            raise Fail(data.get("error") or data.get("code") or "VidKraken returned no download URL")
+
+        ext = ".mp3" if api_format.startswith("audio") else ".mp4"
+        path = fetch(download_url, os.path.join(tmp, "youtube" + ext))
+        return path, ("audio" if ext == ".mp3" else "video")
+    except (Fail, Cancelled):
+        raise
+    except Exception as ex:
+        raise Fail("VidKraken request failed: %s" % str(ex)[:180])
+
+
 def download_raw(url, plat, kind, tmp):
     if plat == "youtube":
-        return yt_download(url, kind, tmp)
-    # Vid Kraken الأول للمنصات اللي بيغطيها، والمزوّدين القديمين احتياطي زي ما هم
-    if plat in VK_PLATS and kind != "thumb" and vk_ready() and yt_on("vidkraken"):
-        try:
-            return vk_client(url, kind, tmp)
-        except Cancelled:
-            raise
-        except Exception as ex:
-            log.info("vidkraken %s: %s", plat, str(ex)[:80])
+        return vidkraken_download(url, kind, tmp)
     if plat == "tiktok":
         try:
             return tikwm(url, kind, tmp)
@@ -1188,8 +1238,6 @@ def get_info(url, plat):
             info["height"] = 720 if d.get("hdplay") else 540
             if d.get("images"):
                 info["playlist"] = len(d["images"])
-        elif plat == "youtube":
-            info.update(yt_info(url))
         elif plat == "direct":
             ctype, size = head_info(url)
             info.update(title=os.path.basename(urlparse(url).path), ok=True)
@@ -1356,8 +1404,8 @@ def main_menu(uid):
         [B(L("b_files"), "m:fl:0"), B(L("b_nc"), "m:nc")],
         [B(L("b_set"), "m:set"), B(L("b_vip"), "m:vip")],
         [B(L("b_lang"), "m:lang"), B(L("b_rate"), "m:rate")],
-        [B(L("b_sup"), "m:sup"), B(L("b_help"), "m:help")],
-        [B(L("b_about"), "m:about"), B(L("b_dev"), url=DEV)],
+        [B(L("b_help"), "m:help"), B(L("b_about"), "m:about")],
+        [B(L("b_dev"), url=DEV)],
     ]
     if is_admin(uid):
         rows.append([B(L("b_admin"), "a:home")])
@@ -1373,10 +1421,6 @@ def mine_menu(uid):
 
 def home_btn(uid):
     return kb([[B(t(uid, "b_home"), "m:home")]])
-
-def welcome_photo_id():
-    v = (os.environ.get("WELCOME_PHOTO_ID", "").strip() or (WELCOME_PHOTO_FALLBACK or "").strip())
-    return "" if (not v or v.startswith("PUT_")) else v
 
 def welcome_video_id():
     return (os.environ.get("WELCOME_VIDEO_ID", "").strip() or (WELCOME_VIDEO_FALLBACK or "").strip())
@@ -1473,13 +1517,6 @@ def cmd_start(m):
         pass
     vid = welcome_video_id()
     cap = t(uid, "welcome")
-    pid = welcome_photo_id()
-    if pid:
-        try:
-            bot.send_photo(m.chat.id, pid, caption=cap, reply_markup=main_menu(uid))
-            return
-        except Exception as ex:
-            log.info("welcome photo failed, trying video: %s", ex)
     if vid:
         try:
             bot.send_video(m.chat.id, vid, caption=cap, reply_markup=main_menu(uid), supports_streaming=True)
@@ -1595,9 +1632,6 @@ def present_link(cid, uid, url, mode=None):
     if not safe_public_url(url):
         bot.send_message(cid, t(uid, "bad_link"))
         return
-    if yt_api_url(url):
-        bot.send_message(cid, yt_api_note(uid), reply_markup=main_menu(uid))
-        return
     plat = platform_of(url)
     if not plat:
         ctype, _ = head_info(url) if urlparse(url).scheme in ("http", "https") else ("", 0)
@@ -1671,8 +1705,6 @@ def card_text(uid, plat, info):
     lines = [L("card_head") % (PLAT_ICON[plat], PLAT_NAME[plat])]
     title = (info.get("title") or "").strip().replace("\n", " ")
     lines.append("%s: %s" % (L("c_title"), e(title[:90]) if title else L("unknown")))
-    if info.get("channel"):
-        lines.append("%s: %s" % (L("c_chan"), e(str(info["channel"])[:40])))
     lines.append("%s: %s" % (L("c_dur"), fmt_dur(info.get("duration")) or L("unknown")))
     if info.get("playlist"):
         lines.append("%s: %s" % (L("c_pl"), L("pl_n") % (info["playlist"], pl_k(uid, info))))
@@ -1786,7 +1818,7 @@ def run_download(cid, mid, uid, key, kind):
     vip = is_vip(u)
     submit(0 if vip else 1, lambda: do_job(cid, status_mid, uid, key, kind, p))
 
-FINAL_REASONS = ("ig_private", "ig_404", "x_novideo", "audio_fail", "snap_none", "yt_all_fail", "vk_video")
+FINAL_REASONS = ("ig_private", "ig_404", "x_novideo", "audio_fail", "snap_none")
 
 def is_final(ex):
     s_ = str(ex)
@@ -1859,7 +1891,6 @@ def do_job(cid, mid, uid, key, kind, p):
         if sn:
             edit_any(cid, mid, t(uid, "started"), ckb)
         files = None
-        last_hid = 0
         for attempt in (1, 2):
             try:
                 if kind == "pl":
@@ -1890,15 +1921,11 @@ def do_job(cid, mid, uid, key, kind, p):
             if sn:
                 edit_any(cid, mid, t(uid, "sending"))
             markup = kb([[B("📩 @" + BOT_USERNAME, url=BOT_LINK)]])
-            cap_ = t(uid, "done_cap")
-            if plat == "youtube" and YT_LAST.get(url):
-                cap_ = cap_ + "\n" + t(uid, "yt_src") % YT_LAST.get(url)
-            m_sent = send_media(cid, path, typ, title, markup, cap_)
+            m_sent = send_media(cid, path, typ, title, markup, t(uid, "done_cap"))
             fid, ft = msg_fid(m_sent, typ)
             hid = add_history(uid, plat, kind if kind != "pl" else "video", title, url, ok=True,
                               fid=fid, ftype=ft, size=os.path.getsize(path))
             sent += 1
-            last_hid = hid
             try:
                 bot.edit_message_reply_markup(cid, m_sent.message_id, reply_markup=kb(
                     [[B("❤️", "fv:%d" % hid), B("📩 @" + BOT_USERNAME, url=BOT_LINK)]]))
@@ -1917,7 +1944,6 @@ def do_job(cid, mid, uid, key, kind, p):
             if skipped:
                 msg += "\n" + t(uid, "pl_skip") % (skipped, MAX_MB)
             bot.send_message(cid, msg)
-        maybe_ask_feedback(cid, uid, last_hid)
         ad = setting("ad").strip()
         if ad and not is_vip(get_user(uid)):
             try:
@@ -2061,7 +2087,6 @@ def nc_view(uid):
         [B(L("nc_b") % on("notify"), "nc:b")],
         [B(L("nc_s") % on("status_notify"), "nc:s")],
         [B(L("nc_v") % on("vip_alerts"), "nc:v")],
-        [B(L("nc_f") % on("fb_ask"), "nc:f")],
         [B(L("b_set"), "m:set"), B(L("b_home"), "m:home")]])
 
 def clear_user_temp(uid):
@@ -2081,7 +2106,6 @@ def settings_view(uid):
     qn = {"ask": L("q_ask"), "hd": L("q_hd_n"), "lite": L("q_lite_n"), "best": L("q_best_n")}
     return L("set_head"), kb([
         [B(L("s_notif") % (L("s_on") if u["notify"] else L("s_off")), "st:notif")],
-        *([[B(L("yt_set"), "st:yt")]] if is_admin(uid) else []),
         [B(L("s_status") % (L("s_on") if u["status_notify"] else L("s_off")), "st:sn")],
         [B(L("s_qual") % qn.get(u["quality"], u["quality"]), "st:qual")],
         [B(L("b_nc"), "m:nc")],
@@ -2206,51 +2230,6 @@ def on_cb(c):
     if data.startswith("lg:"):
         q("UPDATE users SET lang=? WHERE id=?", (data[3:] if data[3:] in TX else "ar", uid), write=True)
         return reply(c, t(uid, "lang_set") + "\n\n" + t(uid, "menu_title"), main_menu(uid))
-    if data == "st:yt":
-        if not is_admin(uid):
-            return
-        return reply(c, *yt_view(uid))
-    if data.startswith("st:yt:"):
-        if not is_admin(uid):
-            return
-        parts = data.split(":")
-        act = parts[2] if len(parts) > 2 else ""
-        pv = parts[3] if len(parts) > 3 else ""
-        if act == "t" and pv in YT_PROVIDERS:
-            set_setting("yt_on_" + pv, "0" if yt_on(pv) else "1")
-            YT_FAILS.pop(pv, None)
-            YT_COOL_UNTIL.pop(pv, None)
-        elif act in ("u", "d") and pv in YT_PROVIDERS:
-            order = yt_order()
-            i = order.index(pv)
-            j = i - 1 if act == "u" else i + 1
-            if 0 <= j < len(order):
-                order[i], order[j] = order[j], order[i]
-                set_setting("yt_order", ",".join(order))
-        elif act == "r":
-            set_setting("yt_order", "")
-            for x in YT_PROVIDERS:
-                set_setting("yt_on_" + x, "1")
-        elif act == "search":
-            if not yt_api_ready():
-                bot.send_message(cid, L("yt_no_key"))
-                return
-            return reply(c, *yt_search_start(uid))
-        elif act == "api":
-            return reply(c, yt_api_note(uid), kb([[B(L("b_set"), "st:yt"), B(L("b_home"), "m:home")]]))
-        return reply(c, *yt_view(uid))
-    if data.startswith("ys:"):
-        if not is_admin(uid):
-            return
-        try:
-            _, tok, idx = data.split(":")
-            d = YT_SEARCH.get(tok)
-            it = d["items"][int(idx)]
-        except Exception:
-            return
-        if not d or d.get("uid") != uid:
-            return
-        return present_link(cid, uid, "https://www.youtube.com/watch?v=" + it["id"], None)
     if data == "m:set":
         return reply(c, *settings_view(uid))
     if data == "m:vip":
@@ -2308,23 +2287,10 @@ def on_cb(c):
         return reply(c, L("priv"), kb([[B(L("b_set"), "m:set")]]))
     if data == "st:terms":
         return reply(c, L("terms"), kb([[B(L("b_set"), "m:set")]]))
-    if data == "m:sup":
-        MODE.pop(uid, None)
-        return reply(c, L("sup_title"), kb([
-            [B(L("sup_b_msg"), "sup:msg")], [B(L("sup_b_bug"), "sup:bug")],
-            [B(L("sup_b_link"), "sup:link")], [B(L("sup_b_my"), "sup:my")],
-            [B(L("b_home"), "m:home")]]))
-    if data in ("sup:msg", "sup:bug", "sup:link"):
-        MODE[uid] = "sup_" + data[4:]
-        return reply(c, L("sup_ask_" + data[4:]), kb([[B(L("b_cancel"), "m:sup"), B(L("b_home"), "m:home")]]))
-    if data == "sup:my":
-        return reply(c, *sup_my_view(uid))
-    if data.startswith("fb:"):
-        return feedback_cb(c, uid, data)
     if data == "m:nc":
         return reply(c, *nc_view(uid))
-    if data in ("nc:b", "nc:s", "nc:v", "nc:f"):
-        col = {"nc:b": "notify", "nc:s": "status_notify", "nc:v": "vip_alerts", "nc:f": "fb_ask"}[data]
+    if data in ("nc:b", "nc:s", "nc:v"):
+        col = {"nc:b": "notify", "nc:s": "status_notify", "nc:v": "vip_alerts"}[data]
         q("UPDATE users SET %s=1-COALESCE(%s,1) WHERE id=?" % (col, col), (uid,), write=True)
         return reply(c, *nc_view(uid))
     if data == "st:del":
@@ -2398,207 +2364,6 @@ def on_cb(c):
             return
         return run_download(cid, c.message.message_id, uid, key, kind)
 
-
-# ====================== V5: الدعم الفني + التقييم بعد التحميل ======================
-TK_KIND = {"msg": "✉️ رسالة", "bug": "🐞 مشكلة تحميل", "link": "🔗 رابط لا يعمل"}
-
-def tk_status(uid, st):
-    return t(uid, "sup_st_" + (st if st in ("open", "answered", "closed") else "open"))
-
-def new_ticket(uid, kind, text, url=""):
-    tid = q("INSERT INTO tickets(uid,kind,text,url,status,ts) VALUES(?,?,?,?,'open',?)",
-            (uid, kind, (text or "")[:800], (url or "")[:500], now()), write=True)
-    u = get_user(uid)
-    who = "%s  @%s  <code>%d</code>" % (e((u["name"] if u else "-")[:24]), e((u["username"] if u else "") or "-"), uid)
-    txt = "🛟 <b>بلاغ جديد #%s</b>  %s\n👤 %s\n\n%s" % (tid, TK_KIND.get(kind, kind), who, e((text or "")[:600]))
-    if url:
-        txt += "\n🔗 " + e(url[:300])
-    for a in all_admins():
-        try:
-            bot.send_message(a, txt, reply_markup=kb([[B("🛟 فتح البلاغ", "a:tkv:%s" % tid)]]))
-        except Exception:
-            pass
-    return tid
-
-def tickets_today(uid):
-    d0 = int(time.mktime(time.strptime(time.strftime("%Y-%m-%d"), "%Y-%m-%d")))
-    return q("SELECT COUNT(*) c FROM tickets WHERE uid=? AND ts>=?", (uid, d0), one=True)["c"]
-
-def support_input(m, uid, md):
-    txt = (m.text or "").strip()
-    cid = m.chat.id
-    if not txt:
-        bot.send_message(cid, t(uid, "sup_short"))
-        return
-    MODE.pop(uid, None)
-    home = kb([[B(t(uid, "b_sup"), "m:sup"), B(t(uid, "b_home"), "m:home")]])
-    if md.startswith("fbnote:"):
-        hid = int(md.split(":")[1] or 0)
-        r = q("SELECT id FROM feedback WHERE uid=? AND hid=? ORDER BY id DESC LIMIT 1", (uid, hid), one=True)
-        if r:
-            q("UPDATE feedback SET note=? WHERE id=?", (txt[:500], r["id"]), write=True)
-        else:
-            q("INSERT INTO feedback(uid,hid,ok,stars,note,ts) VALUES(?,?,1,0,?,?)", (uid, hid, txt[:500], now()), write=True)
-        bot.send_message(cid, t(uid, "fb_note_ok"), reply_markup=home)
-        return
-    if tickets_today(uid) >= 5:
-        bot.send_message(cid, t(uid, "sup_limit"), reply_markup=home)
-        return
-    kind = md[4:] if md[4:] in ("msg", "bug", "link") else "msg"
-    url = ""
-    mm = re.search(r"https?://\S+", txt)
-    if mm and kind in ("bug", "link"):
-        url = mm.group(0)
-    tid = new_ticket(uid, kind, txt, url)
-    bot.send_message(cid, t(uid, "sup_sent") % tid, reply_markup=home)
-
-def sup_my_view(uid):
-    rows = q("SELECT * FROM tickets WHERE uid=? ORDER BY id DESC LIMIT 8", (uid,))
-    back = kb([[B(t(uid, "b_sup"), "m:sup"), B(t(uid, "b_home"), "m:home")]])
-    if not rows:
-        return t(uid, "sup_empty"), back
-    out = [t(uid, "sup_my_head")]
-    for r in rows:
-        line = "<b>#%d</b> %s  %s\n%s" % (r["id"], TK_KIND.get(r["kind"], r["kind"]), tk_status(uid, r["status"]), e(r["text"][:120]))
-        if r["reply"]:
-            line += "\n💬 " + e(r["reply"][:400])
-        out.append(line)
-    q("UPDATE tickets SET seen=1 WHERE uid=? AND reply!=''", (uid,), write=True)
-    return "\n\n".join(out)[:3900], back
-
-def maybe_ask_feedback(cid, uid, hid):
-    """سؤال قصير بعد نجاح التحميل (مرة كل 24 ساعة كحد أقصى، وبيتقفل من مركز الإشعارات)"""
-    try:
-        if not hid:
-            return
-        u = get_user(uid)
-        if not u or not (u["fb_ask"] if u["fb_ask"] is not None else 1):
-            return
-        if now() - int(u["fb_ts"] or 0) < 86400:
-            return
-        q("UPDATE users SET fb_ts=? WHERE id=?", (now(), uid), write=True)
-        bot.send_message(cid, t(uid, "fb_ask"), reply_markup=kb([
-            [B(t(uid, "fb_yes"), "fb:ok:%d" % hid), B(t(uid, "fb_no"), "fb:no:%d" % hid)],
-            [B(t(uid, "fb_off"), "fb:off")]]))
-    except Exception:
-        log.exception("maybe_ask_feedback")
-
-def feedback_cb(c, uid, data):
-    L = lambda k: t(uid, k)
-    cid = c.message.chat.id
-    parts = data.split(":")
-    act = parts[1] if len(parts) > 1 else ""
-    hid = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 0
-    if act == "off":
-        q("UPDATE users SET fb_ask=0 WHERE id=?", (uid,), write=True)
-        return reply(c, L("fb_off_ok"), home_btn(uid))
-    if act == "ok":
-        return reply(c, L("fb_stars"), kb([
-            [B("⭐" * i, "fb:s:%d:%d" % (hid, i)) for i in (1, 2, 3)],
-            [B("⭐" * i, "fb:s:%d:%d" % (hid, i)) for i in (4, 5)]]))
-    if act == "s":
-        st = int(parts[3]) if len(parts) > 3 and parts[3].isdigit() else 0
-        if not 1 <= st <= 5:
-            return
-        q("INSERT INTO feedback(uid,hid,ok,stars,note,ts) VALUES(?,?,1,?,'',?)", (uid, hid, st, now()), write=True)
-        q("INSERT INTO ratings(uid,stars,ts) VALUES(?,?,?) ON CONFLICT(uid) DO UPDATE SET stars=excluded.stars, ts=excluded.ts",
-          (uid, st, now()), write=True)
-        return reply(c, L("fb_thanks") % ("⭐" * st), kb([[B(L("fb_note_b"), "fb:n:%d" % hid)], [B(L("b_home"), "m:home")]]))
-    if act == "n":
-        MODE[uid] = "fbnote:%d" % hid
-        return reply(c, L("fb_note_ask"), kb([[B(L("b_cancel"), "m:home")]]))
-    if act == "no":
-        r = q("SELECT url, platform FROM history WHERE id=? AND uid=?", (hid, uid), one=True)
-        q("INSERT INTO feedback(uid,hid,ok,stars,note,ts) VALUES(?,?,0,0,'',?)", (uid, hid, now()), write=True)
-        if tickets_today(uid) >= 5:
-            return reply(c, L("sup_limit"), home_btn(uid))
-        tid = new_ticket(uid, "bug", "المستخدم أفاد إن التحميل فشل (%s)" % ((r["platform"] if r else "") or "-"), r["url"] if r else "")
-        return reply(c, L("fb_bug") % tid, kb([[B(L("b_sup"), "m:sup"), B(L("b_home"), "m:home")]]))
-
-def admin_tickets_view(page):
-    PER = 8
-    total = q("SELECT COUNT(*) c FROM tickets", one=True)["c"]
-    nopen = q("SELECT COUNT(*) c FROM tickets WHERE status='open'", one=True)["c"]
-    pages = max(1, (total + PER - 1) // PER)
-    page = min(max(0, page), pages - 1)
-    rows = q("SELECT t.*, u.name FROM tickets t LEFT JOIN users u ON u.id=t.uid "
-             "ORDER BY (t.status='open') DESC, t.id DESC LIMIT ? OFFSET ?", (PER, page * PER))
-    ic = {"open": "🟡", "answered": "🟢", "closed": "⚪"}
-    lines = ["🛟 <b>البلاغات</b>  صفحة %d/%d\n🟡 مفتوحة: <b>%d</b>  |  الإجمالي: <b>%d</b>\n" % (page + 1, pages, nopen, total)]
-    btns, row = [], []
-    for r in rows:
-        lines.append("%s <b>#%d</b> %s — %s\n    %s" % (ic.get(r["status"], "🟡"), r["id"], TK_KIND.get(r["kind"], r["kind"]),
-                                                     e((r["name"] or "-")[:16]), e(r["text"][:60])))
-        row.append(B("#%d" % r["id"], "a:tkv:%d" % r["id"]))
-        if len(row) == 4:
-            btns.append(row); row = []
-    if row:
-        btns.append(row)
-    nav = []
-    if page > 0:
-        nav.append(B("⬅️", "a:tk:%d" % (page - 1)))
-    if page < pages - 1:
-        nav.append(B("➡️", "a:tk:%d" % (page + 1)))
-    if nav:
-        btns.append(nav)
-    btns.append([B("🛠 رجوع", "a:home")])
-    if not rows:
-        lines.append("مفيش بلاغات.")
-    return "\n".join(lines)[:3900], kb(btns)
-
-def admin_ticket_detail(tid):
-    r = q("SELECT t.*, u.name, u.username FROM tickets t LEFT JOIN users u ON u.id=t.uid WHERE t.id=?", (tid,), one=True)
-    if not r:
-        return None, None
-    txt = "🛟 <b>بلاغ #%d</b>  %s\n👤 %s  @%s  <code>%d</code>\n📅 %s\nالحالة: %s\n\n%s" % (
-        r["id"], TK_KIND.get(r["kind"], r["kind"]), e((r["name"] or "-")[:24]), e(r["username"] or "-"), r["uid"],
-        time.strftime("%Y-%m-%d %H:%M", time.localtime(r["ts"])),
-        {"open": "🟡 مفتوح", "answered": "🟢 تم الرد", "closed": "⚪ مغلق"}.get(r["status"], r["status"]), e(r["text"]))
-    if r["url"]:
-        txt += "\n\n🔗 " + e(r["url"])
-    if r["reply"]:
-        txt += "\n\n💬 <b>ردك:</b> " + e(r["reply"])
-    return txt[:3900], kb([[B("✍️ رد", "a:tkr:%d" % tid), B("✅ إغلاق", "a:tkc:%d" % tid)],
-                            [B("👤 المستخدم", "a:ui:%d:0" % r["uid"])],
-                            [B("🛟 البلاغات", "a:tk:0"), B("🛠 رجوع", "a:home")]])
-
-def feedback_admin_text():
-    a = q("SELECT COUNT(*) n, SUM(ok) ok, AVG(CASE WHEN stars>0 THEN stars END) av FROM feedback", one=True)
-    n = a["n"] or 0
-    ok = a["ok"] or 0
-    lines = ["📝 <b>تقييمات ما بعد التحميل</b>\n"]
-    if not n:
-        lines.append("مفيش ردود لسه.")
-    else:
-        lines.append("✅ نجح: <b>%d</b>   ❌ فشل: <b>%d</b>   (نسبة النجاح %.0f%%)" % (ok, n - ok, 100.0 * ok / n))
-        if a["av"]:
-            lines.append("⭐ متوسط تقييم الخدمة: <b>%.2f</b> من 5" % a["av"])
-    notes = q("SELECT f.*, u.name FROM feedback f LEFT JOIN users u ON u.id=f.uid WHERE f.note!='' ORDER BY f.id DESC LIMIT 8")
-    if notes:
-        lines.append("\n✍️ <b>آخر الملاحظات</b>")
-        for r in notes:
-            lines.append("• %s (<code>%d</code>): %s" % (e((r["name"] or "-")[:16]), r["uid"], e(r["note"][:150])))
-    return "\n".join(lines)[:3900]
-
-def vip_stats_text():
-    n = now()
-    act = q("SELECT COUNT(*) c FROM users WHERE vip_until>?", (n,), one=True)["c"]
-    soon = q("SELECT COUNT(*) c FROM users WHERE vip_until>? AND vip_until<=?", (n, n + 86400), one=True)["c"]
-    week = q("SELECT COUNT(*) c FROM users WHERE vip_until>? AND vip_until<=?", (n, n + 7 * 86400), one=True)["c"]
-    exp = q("SELECT COUNT(*) c FROM users WHERE vip_until>0 AND vip_until<=?", (n,), one=True)["c"]
-    d = q("SELECT COUNT(*) c FROM history h JOIN users u ON u.id=h.uid WHERE h.ok=1 AND u.vip_until>0 AND h.ts>=?",
-          (n - 7 * 86400,), one=True)["c"]
-    top = q("SELECT u.id, u.name, u.vip_until, COUNT(h.id) c FROM users u LEFT JOIN history h ON h.uid=u.id AND h.ok=1 "
-            "WHERE u.vip_until>? GROUP BY u.id ORDER BY c DESC LIMIT 8", (n,))
-    lines = ["👑 <b>إحصائيات VIP</b>\n", "🟢 أعضاء نشطين: <b>%d</b>" % act, "⏰ هتنتهي خلال 24 ساعة: <b>%d</b>" % soon,
-             "📆 هتنتهي خلال 7 أيام: <b>%d</b>" % week, "⚪ منتهية: <b>%d</b>" % exp,
-             "📥 تحميلات أعضاء VIP (آخر 7 أيام، حسب السجل المحفوظ): <b>%d</b>" % d]
-    if top:
-        lines.append("\n🏅 <b>الأكثر استخداماً</b>")
-        for r in top:
-            lines.append("• %s (<code>%d</code>) — %d تحميل — لحد %s" % (e((r["name"] or "-")[:18]), r["id"], r["c"], fmt_until(r["vip_until"])))
-    return "\n".join(lines)[:3900]
-
 # ====================== لوحة المطور ======================
 def admin_menu(uid):
     maint = setting("maintenance") == "1"
@@ -2614,8 +2379,7 @@ def admin_menu(uid):
         [B("👑 إدارة VIP", "a:vip"), B("📢 الإعلانات", "a:ads")],
         [B("🔐 الاشتراك الإجباري", "a:fs"), B("⚡ المهام المتزامنة", "a:workers")],
         [B("📤 تصدير الإحصائيات", "a:export"), B("📜 سجل العمليات", "a:log:0")],
-        [B("🧾 سجل الأخطاء", "a:err"), B("🛟 البلاغات", "a:tk:0")],
-        [B("📝 تقييمات التحميل", "a:fb")],
+        [B("🧾 سجل الأخطاء", "a:err")],
         [B("💾 نسخة احتياطية", "a:backup"), B("♻️ استرجاع", "a:restore")],
         [B(("🔁 نسخ تلقائي: شغال ✅" if abk else "🔁 نسخ تلقائي: مقفول"), "a:abk"), B("🆔 رقمي", "a:id")],
         [B("🏠 الرئيسية", "m:home")]])
@@ -3057,32 +2821,10 @@ def admin_cb(c, data):
         rows = [[B(("⛔ " if p in off else "✅ ") + PLAT_NAME[p], "a:pt:" + p)] for p in PLATFORMS]
         rows.append([B("🛠 رجوع", "a:home")])
         return reply(c, "🌐 <b>التحكم في المنصات</b>\n✅ شغالة  /  ⛔ موقوفة\nاضغط عشان تبدّل:", kb(rows))
-    if data.startswith("a:tk:"):
-        return reply(c, *admin_tickets_view(int(data[5:] or 0)))
-    if data.startswith("a:tkv:"):
-        txt_, mk_ = admin_ticket_detail(int(data[6:] or 0))
-        return reply(c, txt_ or "❌ مفيش بلاغ بالرقم ده.", mk_ or back)
-    if data.startswith("a:tkc:"):
-        tid_ = int(data[6:] or 0)
-        q("UPDATE tickets SET status='closed' WHERE id=?", (tid_,), write=True)
-        log_admin(uid, "tk_close", str(tid_))
-        txt_, mk_ = admin_ticket_detail(tid_)
-        return reply(c, txt_ or "تم.", mk_ or back)
-    if data.startswith("a:tkr:"):
-        tid_ = int(data[6:] or 0)
-        if not q("SELECT id FROM tickets WHERE id=?", (tid_,), one=True):
-            return reply(c, "❌ مفيش بلاغ بالرقم ده.", back)
-        ask_admin(c, "tkreply", "✍️ اكتب ردك على البلاغ #%d (هيوصل للمستخدم):" % tid_)
-        ADMIN_STATE[uid]["tid"] = tid_
-        return
-    if data == "a:fb":
-        return reply(c, feedback_admin_text(), back)
-    if data == "a:vst":
-        return reply(c, vip_stats_text(), kb([[B("👑 إدارة VIP", "a:vip"), B("🛠 رجوع", "a:home")]]))
     if data == "a:vip":
         return reply(c, "👑 <b>إدارة VIP</b>", kb([
             [B("➕ تفعيل / تمديد", "a:vipadd"), B("➖ إلغاء", "a:viprm")],
-            [B("📋 قائمة VIP", "a:viplist"), B("📊 إحصائيات VIP", "a:vst")], [B("🛠 رجوع", "a:home")]]))
+            [B("📋 قائمة VIP", "a:viplist")], [B("🛠 رجوع", "a:home")]]))
     if data == "a:vipadd":
         return ask_admin(c, "vipadd", "➕ ابعت رقم المستخدم وهتختار المدة (ساعة / يوم / أسبوع / شهر / 3 شهور / سنة).\nأو ابعت: رقم_المستخدم عدد_الأيام\nمثال: 123456789 30")
     if data == "a:viprm":
@@ -3152,22 +2894,6 @@ def admin_input(m):
     if act in ("ban", "unban", "limits", "adset", "workers", "fschan", "bc", "viprm"):
         log_admin(uid, act, txt[:80])
     back = admin_menu(uid)
-    if act == "tkreply":
-        tid_ = st.get("tid", 0)
-        r_ = q("SELECT * FROM tickets WHERE id=?", (tid_,), one=True)
-        if not r_:
-            bot.send_message(m.chat.id, "❌ مفيش بلاغ بالرقم ده.", reply_markup=back)
-            return True
-        q("UPDATE tickets SET reply=?, reply_ts=?, status='answered', seen=0 WHERE id=?", (txt[:1500], now(), tid_), write=True)
-        log_admin(uid, "tk_reply", "#%d" % tid_)
-        try:
-            bot.send_message(r_["uid"], t(r_["uid"], "sup_reply_notice") % (tid_, e(txt[:1500])),
-                             reply_markup=kb([[B(t(r_["uid"], "sup_b_my"), "sup:my")]]))
-            msg_ = "✅ الرد وصل للمستخدم (بلاغ #%d)." % tid_
-        except Exception:
-            msg_ = "⚠️ الرد اتحفظ لكن المستخدم مش مستلم رسايل (ممكن يكون حظر البوت). هيشوفه في بلاغاتي."
-        bot.send_message(m.chat.id, msg_, reply_markup=kb([[B("🛟 البلاغات", "a:tk:0"), B("🛠 رجوع", "a:home")]]))
-        return True
     if act == "bc":
         ADMIN_BC[uid] = txt
         n = q("SELECT COUNT(*) c FROM users WHERE banned=0 AND notify=1", one=True)["c"]
@@ -3317,18 +3043,7 @@ def on_video(m):
     if (not is_admin(uid)) or MODE.get(uid) in ("mp3", "thumb"):
         return convert_upload(m, media, uid, "thumb" if MODE.get(uid) == "thumb" else "audio")
     fid = getattr(media, "file_id", "") or ""
-    bot.send_message(m.chat.id, "🆔 file_id:\n<code>%s</code>\n\n🎬 ده file_id فيديو: حطه في سطر WELCOME_VIDEO_FALLBACK في الكود (أو WELCOME_VIDEO_ID في الاستضافة لو فيها خانة)." % fid)
-
-@bot.message_handler(content_types=["photo"], func=lambda m: m.chat.type == "private")
-def on_photo(m):
-    """الأدمن يبعت صورة → file_id بتاعها (لصورة الترحيب WELCOME_PHOTO_FALLBACK)"""
-    u = touch_user(m.from_user)
-    uid = m.from_user.id
-    if not gate(uid, u, m.chat.id) or not is_admin(uid):
-        return
-    fid = m.photo[-1].file_id
-    bot.send_message(m.chat.id, "🆔 file_id:\n<code>%s</code>\n\n🖼 ده file_id صورة: حطه في سطر WELCOME_PHOTO_FALLBACK في الكود (أو WELCOME_PHOTO_ID في الاستضافة لو فيها خانة).\n"
-                     "⚠️ ابعت الصورة كـ«صورة» مش كـ«ملف»، وإلا الـ file_id مش هيشتغل." % fid)
+    bot.send_message(m.chat.id, "🆔 file_id:\n<code>%s</code>\n\nحطه في WELCOME_VIDEO_ID (أو WELCOME_VIDEO_FALLBACK في الكود)." % fid)
 
 @bot.message_handler(content_types=["document"], func=lambda m: m.chat.type == "private")
 def on_document(m):
@@ -3371,905 +3086,10 @@ def on_text(m):
         return
     if (m.text or "").startswith("/"):
         return
-    md = MODE.get(uid)
-    if md and (md.startswith("sup_") or md.startswith("fbnote:")):
-        return support_input(m, uid, md)
-    if md == "ytsearch":
-        return yt_search_input(m, uid)
     if not rate_ok(uid, 1.5):
         bot.send_message(m.chat.id, t(uid, "slow"))
         return
     handle_links(m, m.text)
-
-# ================================================================
-# ===== Vid Kraken API (YouTube + TikTok / Instagram / Facebook) =====
-# ================================================================
-# Vid Kraken is a paid job API, not a one-shot call:
-#   YouTube        -> POST /api/v2/download        then GET /api/v2/download/{jobId}
-#   TikTok/IG/FB   -> POST /api/v2/client-download then GET /api/v2/client-download/{jobId}
-# The job ends COMPLETED (file URL) or FAILED (errorCode), and only then do we
-# fetch the file. Billing is bandwidth per finished file (20 MB minimum), so a
-# job is only created when this provider actually runs.
-# The key comes from VIDKRAKEN_API_KEY only. Without it nothing here is enabled
-# and the bot behaves exactly as it did before.
-VK_KEY = VIDKRAKEN_API_KEY
-VK_BASE = "https://vidkraken.com/api/v2"
-VK_TIMEOUT = 240            # max seconds to wait for one job
-VK_POLL_FIRST = 2.0
-VK_POLL_MAX = 5.0
-VK_COOL = 600               # pause after the API refuses the key or the balance
-VK_COOL_UNTIL = [0.0]
-VK_FORMATS = {"audio": "audio", "lite": "480", "hd": "720", "best": "1080"}
-VK_PLATS = ("tiktok", "instagram", "facebook")
-# Video-level failures: no other provider can fix them, so stop the chain.
-VK_FINAL = ("AGE_RESTRICTED", "MEMBERS_ONLY", "PAYMENT_REQUIRED", "PRIVATE_VIDEO",
-            "VIDEO_NOT_FOUND", "DRM_PROTECTED", "COPYRIGHTED_MUSIC",
-            "NO_DOWNLOAD_OPT_OUT", "GEO_RESTRICTED")
-
-
-def vk_ready():
-    return bool(VK_KEY)
-
-
-def vk_cooling():
-    return VK_COOL_UNTIL[0] > time.time()
-
-
-def vk_cool(reason):
-    VK_COOL_UNTIL[0] = time.time() + VK_COOL
-    log.warning("vidkraken paused for %ds: %s", VK_COOL, reason)
-
-
-class VKError(Exception):
-    """An answer from the API we have to branch on: code, HTTP status, Retry-After."""
-
-    def __init__(self, code, http, msg="", retry_after=0):
-        super().__init__("%s (http %s)" % (code or "NO_CODE", http))
-        self.code = code or ""
-        self.http = http
-        self.msg = msg or ""
-        self.retry_after = retry_after
-
-
-def vk_headers(idem=None):
-    head = {"Authorization": "Bearer " + VK_KEY,
-            "Accept": "application/json",
-            "User-Agent": "EliteDownload/5"}
-    if idem:
-        head["Idempotency-Key"] = idem
-    return head
-
-
-def vk_retry_after(resp):
-    try:
-        return max(0, int(resp.headers.get("Retry-After") or 0))
-    except Exception:
-        return 0
-
-
-def vk_call(method, path, payload=None, idem=None, timeout=40):
-    """One HTTP call. Raises VKError with the documented code. Never logs the key."""
-    try:
-        r = requests.request(method, VK_BASE + path, json=payload,
-                             headers=vk_headers(idem), timeout=timeout)
-    except requests.Timeout:
-        raise VKError("TIMEOUT", 0, "request timed out")
-    except requests.RequestException as ex:
-        raise VKError("NETWORK", 0, type(ex).__name__)
-    try:
-        data = r.json()
-    except Exception:
-        data = {}
-    if not isinstance(data, dict):
-        data = {}
-    if r.status_code >= 400:
-        raise VKError(data.get("code"), r.status_code, data.get("error") or "",
-                      vk_retry_after(r))
-    return data
-
-
-def vk_submit(path, payload):
-    """POST a job. One Idempotency-Key per submit, reused by every retry of it,
-    so a dropped connection can never start (and bill) a second job."""
-    idem = secrets.token_hex(16)
-    attempt = 0
-    while True:
-        attempt += 1
-        try:
-            return vk_call("POST", path, payload, idem=idem)
-        except VKError as ex:
-            # 409: our own request is still being processed -> same key, wait.
-            if ex.code == "IDEMPOTENCY_CONFLICT" or ex.http == 409:
-                wait = ex.retry_after or 2
-                if attempt >= 3 or wait > 20:
-                    raise
-                time.sleep(wait)
-                continue
-            # 429: the pending-jobs cap -> honour Retry-After, never spin.
-            if ex.code == "TOO_MANY_PENDING" or ex.http == 429:
-                wait = ex.retry_after or 5
-                if attempt >= 2 or wait > 15:
-                    raise
-                time.sleep(wait)
-                continue
-            # 500/503: their fault, retry the same key with a short backoff.
-            if ex.code in ("INTERNAL_ERROR", "UNAVAILABLE") or ex.http in (500, 502, 503, 504):
-                if attempt >= 3:
-                    raise
-                time.sleep(min(2 * attempt, 6))
-                continue
-            raise
-
-
-def vk_poll(path, job_id, want):
-    """Poll until a terminal status. Polling is free, so this is cheap."""
-    end = time.time() + VK_TIMEOUT
-    delay = VK_POLL_FIRST
-    while time.time() < end:
-        try:
-            data = vk_call("GET", "%s/%s" % (path, job_id), timeout=30)
-        except VKError as ex:
-            if ex.code in ("INTERNAL_ERROR", "UNAVAILABLE") or ex.http in (500, 503):
-                time.sleep(delay)
-                delay = min(delay + 1, VK_POLL_MAX)
-                continue
-            raise
-        status = (data.get("status") or "").upper()
-        pr = data.get("progress") or {}
-        if isinstance(pr.get("percent"), (int, float)):
-            progress(pr["percent"])
-        if status in want:
-            return data
-        time.sleep(delay)
-        delay = min(delay + 1, VK_POLL_MAX)
-    raise VKError("TIMEOUT", 0, "job did not finish in time")
-
-
-def vk_fail(ex, plat):
-    """Turns a VKError into a Fail the provider chain understands."""
-    code, http = ex.code, ex.http
-    if code in ("UNAUTHORIZED", "LIMIT_REACHED") or http in (401, 403):
-        vk_cool(code or http)          # wrong key or empty balance: stop calling
-        return Fail("vidkraken: %s" % (code or http))
-    if code == "VIDEO_NOT_FOUND":
-        return Fail("vidkraken: video not found", user="vk_video")
-    if code == "INVALID_REQUEST":
-        log.info("vidkraken %s: invalid request: %s", plat, ex.msg[:120])
-        return Fail("vidkraken: invalid request")
-    if code == "IDEMPOTENCY_KEY_REUSED":
-        return Fail("vidkraken: idempotency key reused")
-    return Fail("vidkraken: %s" % (code or ("http %s" % http)))
-
-
-def vk_job_fail(code, plat):
-    """A finished job that failed: branch on errorCode, never on the message."""
-    code = (code or "").upper()
-    if code in VK_FINAL:
-        log.info("vidkraken %s: job failed %s", plat, code)
-        return Fail("vidkraken: %s" % code, user="vk_video")
-    return Fail("vidkraken: %s" % (code or "failed"))
-
-
-def vk_ext(actual, kind):
-    a = (actual or "").lower()
-    if a == "audio-mp3":
-        return ".mp3"
-    if a.startswith("audio"):
-        return ".m4a"
-    return ".mp4"
-
-
-def vk_grab(link, tmp, ext, size=0):
-    """Downloads the finished file to tmp, with the bot's usual size guard."""
-    if size and int(size) > MAX_BYTES:
-        raise Fail("big")
-    path = os.path.join(tmp, "vk_%s%s" % (secrets.token_hex(3), ext))
-    fetch(link, path)
-    if not os.path.exists(path) or os.path.getsize(path) < 1024:
-        raise Fail("vidkraken: empty file")
-    return path
-
-
-def vk_pick(links, kind):
-    """Chooses one link from client-download downloadLinks. (url, type) or None."""
-    good = [x for x in (links or []) if isinstance(x, dict) and x.get("url")]
-    if kind == "audio":
-        aud = [x for x in good if x.get("type") == "audio"]
-        if aud:
-            best = max(aud, key=lambda x: int(x.get("audioBitrate") or 0))
-            return best["url"], "audio"
-        vid = [x for x in good if x.get("type") == "video" and x.get("hasAudio")]
-        if vid:
-            small = min(vid, key=lambda x: int(x.get("height") or 0))
-            return small["url"], "video"
-        return None
-    vid = [x for x in good if x.get("type") == "video" and x.get("hasAudio")]
-    if not vid:
-        return None                     # a silent stream is worse than another provider
-    fits = [x for x in vid
-            if not x.get("sizeBytes") or int(x.get("sizeBytes") or 0) <= MAX_BYTES]
-    pool = fits or vid
-    return max(pool, key=lambda x: int(x.get("height") or 0))["url"], "video"
-
-
-def vk_download(url, kind, tmp):
-    """YouTube path: submit a job, poll it, fetch the finished file."""
-    if not vk_ready():
-        raise Fail("vidkraken: no api key")
-    if vk_cooling():
-        raise Fail("vidkraken: paused")
-    fmt = VK_FORMATS.get(kind)
-    if not fmt:
-        raise Fail("vidkraken: unsupported kind")
-    try:
-        sub = vk_submit("/download", {"url": yt_canon(url), "format": fmt})
-        job_id = sub.get("jobId")
-        if not job_id:
-            raise VKError("NO_JOB_ID", 200)
-        final = vk_poll("/download", job_id, ("COMPLETED", "FAILED"))
-    except VKError as ex:
-        raise vk_fail(ex, "youtube")
-    if (final.get("status") or "").upper() != "COMPLETED":
-        raise vk_job_fail(final.get("errorCode"), "youtube")
-    link = final.get("downloadUrl")
-    if not link:
-        raise Fail("vidkraken: no download url")
-    path = vk_grab(link, tmp, vk_ext(final.get("actualFormat"), kind),
-                   int(final.get("fileSize") or 0))
-    log.info("vidkraken youtube: served %s as %s", yt_vid(url) or "?", final.get("actualFormat"))
-    return path, ("audio" if kind == "audio" else "video")
-
-
-def vk_client(url, kind, tmp):
-    """TikTok / Instagram / Facebook path (client-download add-on)."""
-    if not vk_ready() or vk_cooling():
-        raise Fail("vidkraken: off")
-    try:
-        sub = vk_submit("/client-download", {"url": url})
-        job_id = sub.get("jobId")
-        if not job_id:
-            raise VKError("NO_JOB_ID", 200)
-        final = vk_poll("/client-download", job_id, ("SUCCESS", "FAILED"))
-    except VKError as ex:
-        raise vk_fail(ex, "client")
-    if (final.get("status") or "").upper() == "FAILED":
-        raise Fail("vidkraken: " + str(final.get("error") or "failed")[:60])
-    result = final.get("result") or {}
-    picked = vk_pick(result.get("downloadLinks") or [], kind)
-    if not picked:
-        raise Fail("vidkraken: no usable link")
-    link, typ = picked
-    path = vk_grab(link, tmp, ".mp4" if typ == "video" else ".m4a")
-    log.info("vidkraken %s: served %s", urlparse(url).hostname or "?", typ)
-    return path, typ
-
-
-# نصوص Vid Kraken
-TX["ar"]["vk_note"] = ("Vid Kraken بيغطي يوتيوب و TikTok و Instagram و Facebook، "
-                       "وبيستهلك من رصيد الـAPI بتاعك.")
-TX["en"]["vk_note"] = ("Vid Kraken covers YouTube, TikTok, Instagram and Facebook "
-                       "and uses your API balance.")
-TX["ar"]["r_vk_video"] = "الفيديو ده مش متاح للتحميل: خاص، أو محذوف، أو محتاج تسجيل دخول."
-TX["en"]["r_vk_video"] = "This video cannot be downloaded: private, deleted or sign-in only."
-
-
-# ================================================================
-# ========== إضافة V5: تحميل فيديوهات يوتيوب (YouTube) ==========
-# ================================================================
-# الترتيب: مواقع صاحب البوت الأول (بالترتيب اللي هو شايفه في الإعدادات)،
-# و yt-dlp آخر واحد احتياطي. كل مزوّد بيتفعّل/يتقفل من:
-#   الإعدادات > ⬇️ مزوّدو يوتيوب   (التغيير بيتحفظ في قاعدة البيانات فورًا)
-# أي مزوّد يفشل (حجب 403 / Cloudflare / مفيش لينكات / ملف كبير) بيتخطّى
-# بهدوء والتالي بيشتغل مكانه، والسبب بيتسجل في اللوج وبيوصل للمطور.
-from urllib.parse import quote, parse_qs
-
-YT_PROVIDERS = ["vidkraken", "ssyoutube", "vidssave", "turboscribe", "ytdlp"]
-YT_DESC = {"vidkraken": "vidkraken.com (API)", "ssyoutube": "ar.ssyoutube.com",
-           "vidssave": "vidssave.com", "turboscribe": "turboscribe.ai",
-           "ytdlp": "yt-dlp (احتياطي)"}
-YT_SITES = {
-    "ssyoutube": {"get": "https://ar.ssyoutube.com/watch?v={vid}",
-                  "post": "https://savefrom.net/analyze/ajax",
-                  "ref": "https://ar.ssyoutube.com/"},
-    "vidssave": {"get": "https://vidssave.com/ar/yt?url={enc}",
-                 "post": "https://vidssave.com/ar/yt",
-                 "ref": "https://vidssave.com/ar/yt"},
-    "turboscribe": {"get": "https://turboscribe.ai/ar/downloader/youtube/video?url={enc}",
-                    "post": "https://turboscribe.ai/ar/downloader/youtube/video",
-                    "ref": "https://turboscribe.ai/ar/downloader/youtube/video"},
-}
-YT_LAST = {}          # آخر مزوّد نجح لكل رابط (بيظهر في كابشن الملف)
-YT_FAILS = {}         # أوقات فشل كل مزوّد
-YT_COOL_UNTIL = {}    # مزوّد فشل 3 مرات ورا بعض = تبريد مؤقت
-YT_COOL = 300         # ثواني التبريد
-
-
-def yt_order():
-    """ترتيب المزوّدين المحفوظ في قاعدة البيانات"""
-    raw = (setting("yt_order") or "").replace(" ", "")
-    lst = [x for x in raw.split(",") if x in YT_PROVIDERS]
-    if "vidkraken" in YT_PROVIDERS and "vidkraken" not in lst:
-        lst.insert(0, "vidkraken")      # Vid Kraken is the primary provider
-    for p in YT_PROVIDERS:
-        if p not in lst:
-            lst.append(p)
-    return lst
-
-
-def yt_on(p):
-    if p == "vidkraken" and not vk_ready():
-        return False            # بلا مفتاح المزوّد مقفول تمامًا: نفس سلوك البوت القديم
-    return (setting("yt_on_" + p) or "1") != "0"
-
-
-def yt_enabled():
-    return [p for p in yt_order() if yt_on(p)]
-
-
-def yt_cooling(p):
-    return YT_COOL_UNTIL.get(p, 0) > time.time()
-
-
-def yt_mark_fail(p):
-    n = time.time()
-    lst = [x for x in YT_FAILS.get(p, []) if n - x < 900]
-    lst.append(n)
-    YT_FAILS[p] = lst[-10:]
-    if len(lst) >= 3:
-        YT_COOL_UNTIL[p] = n + YT_COOL
-
-
-def yt_mark_ok(p):
-    YT_FAILS.pop(p, None)
-    YT_COOL_UNTIL.pop(p, None)
-
-
-def yt_vid(url):
-    """رقم الفيديو من أي شكل لينك يوتيوب"""
-    try:
-        u = urlparse(url)
-        h = (u.hostname or "").lower()
-        if h == "youtu.be" or h.endswith(".youtu.be"):
-            v = u.path.strip("/").split("/")[0]
-            return v if re.match(r"^[A-Za-z0-9_-]{6,}$", v or "") else None
-        qs = parse_qs(u.query)
-        if qs.get("v"):
-            v = qs["v"][0]
-            return v if re.match(r"^[A-Za-z0-9_-]{6,}$", v or "") else None
-        m = re.search(r"/(?:shorts|embed|live|v|watch)/([A-Za-z0-9_-]{6,})", u.path or "")
-        if m:
-            return m.group(1)
-    except Exception:
-        pass
-    return None
-
-
-def yt_canon(url):
-    v = yt_vid(url)
-    return ("https://www.youtube.com/watch?v=" + v) if v else url
-
-
-def yt_links_from(text):
-    """كل لينكات الميديا المباشرة اللي في صفحة/رد JSON"""
-    t_ = (text or "").replace("\\/", "/").replace("\\u0026", "&")
-    t_ = t_.replace("&amp;", "&").replace("\\u003d", "=").replace("\\u003f", "?")
-    out = []
-    for m in re.findall(r"https?://[^\s\"'<>\\]+", t_):
-        low = m.lower()
-        if ("googlevideo.com" in low or ".mp4" in low or ".m4a" in low or ".webm" in low
-                or "mime=video" in low or "mime=audio" in low):
-            m = m.rstrip(",;)]")
-            if len(m) > 40 and m not in out:
-                out.append(m)
-    return out
-
-
-def yt_pick(links, kind):
-    """أفضل لينك حسب النوع المطلوب (فيديو / صوت)"""
-    def score(link):
-        low = link.lower()
-        s = 0
-        if "googlevideo.com" in low:
-            s += 100
-        if kind == "audio":
-            if ".m4a" in low or "mime=audio" in low or "itag=140" in low:
-                s += 60
-            if "mime=video" in low or ".mp4" in low:
-                s -= 20
-        else:
-            if "mime=video" in low or ".mp4" in low or "itag=22" in low or "itag=18" in low:
-                s += 60
-            if "mime=audio" in low or ".m4a" in low or "itag=140" in low:
-                s -= 80
-        m = re.search(r"[?&](?:clen|content-length|size|filesize)=(\d+)", low)
-        if m:
-            s += min(30.0, int(m.group(1)) / 5000000.0)
-        return s
-    if not links:
-        return None
-    return max(links, key=score)
-
-
-def yt_blocked(r):
-    """هل الرد صفحة حجب/تحقق بدل صفحة تحميل؟ بيرجع سبب أو نص فاضي"""
-    if r.status_code in (401, 403, 429, 451, 503):
-        return "http %d" % r.status_code
-    low = (r.text or "")[:5000].lower()
-    if "just a moment" in low or "cf-browser-verification" in low or "attention required" in low:
-        return "cloudflare"
-    if "captcha" in low and len(r.text or "") < 8000:
-        return "captcha"
-    if "enable javascript" in low and len(r.text or "") < 4000:
-        return "js only"
-    return ""
-
-
-def yt_grab(link, kind, tmp, tag):
-    """تنزيل لينك ميديا مباشر (بحد أقصى حجم تليجرام)"""
-    ext = ".m4a" if kind == "audio" else ".mp4"
-    low = link.lower()
-    if ".webm" in low:
-        ext = ".webm"
-    elif kind == "audio" and ".mp3" in low:
-        ext = ".mp3"
-    path = os.path.join(tmp, "yt_%s%s" % (tag, ext))
-    last = ""
-    for attempt in (0, 1):
-        u = link
-        if attempt == 1:
-            # بعض لينكات جوجل بترفض لو فيها range: بنجرب من غيرها
-            u2 = re.sub(r"([?&])range=[^&]*", r"\1", link)
-            if u2 == link:
-                break
-            u = u2
-        try:
-            with requests.get(u, stream=True, timeout=90, headers=UA) as r:
-                if r.status_code in (401, 403):
-                    last = "http %d" % r.status_code
-                    continue
-                if r.status_code != 200:
-                    raise Fail("http %s" % r.status_code)
-                total = int(r.headers.get("Content-Length") or 0)
-                if total > MAX_BYTES:
-                    raise Fail("big")
-                n = 0
-                with open(path, "wb") as fh:
-                    for c in r.iter_content(262144):
-                        n += len(c)
-                        if n > MAX_BYTES:
-                            raise Fail("big")
-                        fh.write(c)
-                        if total:
-                            progress(n * 100 / total)
-                if n < 10240:
-                    raise Fail("empty file")
-                return path
-        except Fail:
-            raise
-        except Cancelled:
-            raise
-        except Exception as ex:
-            last = str(ex)[:60]
-    raise Fail("dl: " + (last or "failed"))
-
-
-def yt_provider_site(name, url, kind, tmp):
-    """مزوّد من المواقع: بنجيب الصفحة، ولو مفيش لينكات بنجرب POST، وبعدين ننزّل"""
-    cfg = YT_SITES[name]
-    canon = yt_canon(url)
-    vid = yt_vid(url) or ""
-    if not vid and "{vid}" in (cfg.get("get") or ""):
-        raise Fail("no video id")
-    links = []
-    ref = cfg.get("ref") or ""
-    hdr = dict(UA)
-    if ref:
-        hdr["Referer"] = ref
-    try:
-        r = requests.get(cfg["get"].format(vid=quote(vid, safe=""), enc=quote(canon, safe="")),
-                         headers=hdr, timeout=30, allow_redirects=True)
-        bad = yt_blocked(r)
-        if bad:
-            raise Fail("page " + bad)
-        links += yt_links_from(r.text)
-    except Fail:
-        raise
-    except Exception as ex:
-        raise Fail("page: %s" % str(ex)[:60])
-    if not links:
-        try:
-            r = requests.post(cfg["post"], data={"url": canon, "ajax": "1", "lang": "ar"},
-                              headers=dict(hdr, **{"X-Requested-With": "XMLHttpRequest"}),
-                              timeout=35)
-            bad = yt_blocked(r)
-            if bad:
-                raise Fail("analyze " + bad)
-            body = r.text or ""
-            try:
-                j = r.json()
-            except Exception:
-                j = None
-            if isinstance(j, dict):
-                if j.get("type") not in (None, "success", "ok"):
-                    raise Fail("analyze: %s" % str(j.get("type"))[:40])
-                links += yt_links_from(json.dumps(j, ensure_ascii=False))
-            links += yt_links_from(body)
-        except Fail:
-            raise
-        except Exception as ex:
-            raise Fail("analyze: %s" % str(ex)[:60])
-    link = yt_pick(links, kind)
-    if not link:
-        raise Fail("no links")
-    return yt_grab(link, kind, tmp, name[:3]), ("audio" if kind == "audio" else "video")
-
-
-def yt_provider_ytdlp(url, kind, tmp):
-    _tl.proxy = YT_PROXY or None      # البروكسي ليوتيوب بس، باقي المنصات زي ما هي
-    try:
-        return ytdlp(url, kind, tmp)
-    finally:
-        _tl.proxy = None
-
-
-YT_FUNCS = {"vidkraken": vk_download,
-            "ssyoutube": lambda u, k, t_: yt_provider_site("ssyoutube", u, k, t_),
-            "vidssave": lambda u, k, t_: yt_provider_site("vidssave", u, k, t_),
-            "turboscribe": lambda u, k, t_: yt_provider_site("turboscribe", u, k, t_),
-            "ytdlp": yt_provider_ytdlp}
-
-
-def yt_download(url, kind, tmp):
-    """يجرّب المزوّدين بالترتيب: مواقع صاحب البوت الأول، و yt-dlp احتياطي أخير"""
-    reasons = []
-    for p in yt_enabled():
-        if yt_cooling(p):
-            reasons.append("%s: cooldown" % p)
-            continue
-        try:
-            path, typ = YT_FUNCS[p](url, kind, tmp)
-            if not path or not os.path.exists(path) or os.path.getsize(path) < 1024:
-                raise Fail("empty file")
-            yt_mark_ok(p)
-            YT_LAST[url] = YT_DESC.get(p, p)
-            log.info("youtube %s: served by %s", url[:60], p)
-            return path, typ
-        except Cancelled:
-            raise
-        except Exception as ex:
-            if str(ex) == "big":
-                raise
-            why = re.sub(r"\s+", " ", str(ex))[:70]
-            reasons.append("%s: %s" % (p, why))
-            yt_mark_fail(p)
-            log.info("youtube provider %s failed: %s", p, why)
-    raise Fail("youtube failed: " + (" | ".join(reasons) or "no provider enabled"),
-               user="yt_all_fail")
-
-
-def yt_info(url):
-    """معلومات الفيديو للكارت: العنوان والغلاف من oEmbed (بيشتغل غالبًا)،
-    وبعدها محاولة سريعة من yt-dlp للمدة والأحجام (لو اتحجب بنكمل من غيره)"""
-    info = {"title": "", "duration": None, "thumb": "", "height": 0, "sizes": {}, "photo": False, "ok": False}
-    vid = yt_vid(url)
-    if yt_api_ready() and vid:
-        try:
-            d = yt_api_video(vid)
-            info.update(title=d.get("title") or "", duration=d.get("duration"),
-                        thumb=d.get("thumb") or "", ok=bool(d.get("title")))
-            if d.get("channel"):
-                info["channel"] = d["channel"]
-        except Exception as ex:
-            log.info("yt api video: %s", str(ex)[:90])
-    if not info.get("ok"):
-        try:
-            r = requests.get("https://www.youtube.com/oembed",
-                             params={"url": yt_canon(url), "format": "json"}, headers=UA, timeout=12)
-            if r.status_code == 200:
-                d = r.json()
-                info.update(title=d.get("title") or "", thumb=d.get("thumbnail_url") or "", ok=True)
-        except Exception as ex:
-            log.info("yt oembed: %s", ex)
-    try:
-        i, npl = ytinfo(yt_canon(url), timeout=10)
-        apply_ytinfo(info, i, npl)
-    except Exception as ex:
-        log.info("yt info ytdlp: %s", ex)
-    if info.get("duration") and "audio" not in info["sizes"]:
-        info["sizes"]["audio"] = int(info["duration"] * 128000 / 8)
-    return info
-
-
-def yt_view(uid):
-    """شاشة الإعدادات: ترتيب المزوّدين وتشغيل/إيقاف كل واحد"""
-    L = lambda k: t(uid, k)
-    order = [p for p in yt_order() if p != "vidkraken" or vk_ready()]
-    lines = [L("yt_head")]
-    for i, p in enumerate(order, 1):
-        mark = "✅" if yt_on(p) else "⛔"
-        extra = L("yt_cool") if yt_cooling(p) else ""
-        lines.append("%d. %s <b>%s</b> — %s%s" % (i, mark, e(YT_DESC.get(p, p)),
-                                                  L("yt_st_on") if yt_on(p) else L("yt_st_off"), extra))
-    lines.append("\n" + (L("yt_api_on") if yt_api_ready() else L("yt_api_off")))
-    lines.append("\n" + L("yt_note"))
-    if vk_ready():
-        lines.append("\n" + L("vk_note"))
-    rows = []
-    for p in order:
-        rows.append([B(("✅ " if yt_on(p) else "⛔ ") + YT_DESC.get(p, p), "st:yt:t:" + p),
-                     B("⬆️", "st:yt:u:" + p), B("⬇️", "st:yt:d:" + p)])
-    rows.append([B(L("yt_reset"), "st:yt:r")])
-    if yt_api_ready():
-        rows.append([B(L("yt_search_b"), "st:yt:search")])
-    rows.append([B(L("yt_api_b"), "st:yt:api")])
-    rows.append([B(L("b_set"), "m:set"), B(L("b_home"), "m:home")])
-    return "\n".join(lines), kb(rows)
-
-
-TX["ar"].update({
-    "yt_set": "⬇️ مزوّدو يوتيوب",
-    "yt_head": "⬇️ <b>مزوّدو تحميل يوتيوب</b>\n\nالبوت بيجرّب المزوّدين بالترتيب ده، وأول واحد ينجح هو اللي بيبعت الملف:",
-    "yt_note": ("اضغط على اسم المزوّد لتفعيله أو إيقافه، والأسهم ⬆️⬇️ لتغيير الترتيب. "
-                "الإعداد بيتحفظ فورًا في قاعدة البيانات ومحتاجش تعديل كود.\n"
-                "لو مزوّد فشل 3 مرات ورا بعض بيتوقف 5 دقايق لوحده وبعدها بيرجع تاني."),
-    "yt_reset": "🔄 رجّع الترتيب الافتراضي وشغّل الكل",
-    "yt_cool": " (متوقف مؤقتًا)",
-    "yt_st_on": "مفعّل ✅", "yt_st_off": "مقفول ⛔",
-    "yt_src": "المصدر: %s",
-    "r_yt_all_fail": ("كل مزوّدين يوتيوب فشلوا دلوقتي: المواقع ممكن تكون حاجبة السيرفر، "
-                      "أو يوتيوب رافض التحميل من IP السيرفر."),
-    "hint_youtube": ("\n\n💡 لو يوتيوب رافض التحميل من السيرفر، الحل ملف cookies.txt أو بروكسي — كلّم المطور."),
-})
-TX["en"].update({
-    "yt_set": "⬇️ YouTube providers",
-    "yt_head": "⬇️ <b>YouTube download providers</b>\n\nThe bot tries these in order and the first one that works sends the file:",
-    "yt_note": ("Tap a provider name to enable or disable it, and the arrows ⬆️⬇️ to change the order. "
-                "Saved in the database right away, no code editing needed.\n"
-                "A provider that fails 3 times in a row pauses itself for 5 minutes, then tries again."),
-    "yt_reset": "🔄 Default order, all on",
-    "yt_cool": " (paused for now)",
-    "yt_st_on": "ON ✅", "yt_st_off": "OFF ⛔",
-    "yt_src": "Source: %s",
-    "r_yt_all_fail": ("All YouTube providers failed right now: the sites may be blocking the server, "
-                      "or YouTube is refusing downloads from the server IP."),
-    "hint_youtube": ("\n\n💡 If YouTube refuses downloads from the server, the fix is a cookies.txt file or a proxy — ask the developer."),
-})
-
-# ---------- إضافة: YouTube Data API (معلومات وبحث بس — مش تحميل) ----------
-# مفتاح اختياري في متغير YOUTUBE_API_KEY. لو مش موجود، البوت شغال زي ما هو بالظبط
-# (المعلومات من oEmbed). الـ Data API بترجّع بيانات الفيديو فقط ومفيهاش أي تنزيل.
-YT_API_KEY = (os.environ.get("YOUTUBE_API_KEY", "") or os.environ.get("YT_API_KEY", "")).strip()
-YT_SEARCH = {}
-# بروكسي اختياري لـ yt-dlp (مثال: http://user:pass@host:port). لو فاضي مفيش أي تغيير
-YT_PROXY = os.environ.get("YT_PROXY", "").strip()
-
-
-def yt_api_ready():
-    return bool(YT_API_KEY)
-
-
-def yt_api_url(url):
-    """هل اللينك ده حاجة من قائمة الـ API/مكتبات/أدوات جوجل بدل لينك فيديو؟"""
-    try:
-        u = urlparse(url)
-        h = (u.hostname or "").lower()
-        p = (u.path or "").lower()
-        q = (u.query or "").lower()
-        if h.endswith("googleapis.com") and "/youtube/v3" in p:
-            return True
-        if h == "developers.google.com" and "youtube" in p:
-            return True
-        if h.endswith("youtube.com") and ("iframe_api" in p or "iframe_api" in q):
-            return True
-        if h == "studio.youtube.com" or h.endswith(".studio.youtube.com"):
-            return True
-        if h == "takeout.google.com":
-            return True
-        if h == "pypi.org" and "/project/" in p:
-            return True
-    except Exception:
-        pass
-    return False
-
-
-def yt_api_note(uid):
-    return t(uid, "yt_api_note") + ("" if yt_api_ready() else "\n\n" + t(uid, "yt_api_note_nokey"))
-
-
-def yt_api_get(path, params):
-    """نداء YouTube Data API v3. بيستخدم مكتبة google-api-python-client لو موجودة،
-    وإلا نفس النداء بـ REST مباشرة (عشان البوت يشتغل حتى لو المكتبة مش متسطبة)"""
-    if not YT_API_KEY:
-        raise Fail("no api key")
-    p = dict(params)
-    p["key"] = YT_API_KEY
-    try:
-        from googleapiclient.discovery import build as _gbuild
-        lib = {k: v for k, v in p.items() if k != "key"}
-        yt = _gbuild("youtube", "v3", developerKey=YT_API_KEY, cache_discovery=False)
-        api = {"videos": yt.videos, "search": yt.search, "channels": yt.channels}.get(path)
-        if api is None:
-            raise Fail("bad path")
-        return api().list(**lib).execute()
-    except ImportError:
-        pass
-    except Fail:
-        raise
-    except Exception as ex:
-        log.info("yt api lib: %s", str(ex)[:90])
-    try:
-        r = requests.get("https://www.googleapis.com/youtube/v3/" + path, params=p, timeout=20)
-        if r.status_code != 200:
-            msg = ""
-            try:
-                msg = ((r.json().get("error") or {}).get("message") or "")[:90]
-            except Exception:
-                pass
-            raise Fail("api http %s %s" % (r.status_code, msg))
-        return r.json()
-    except Fail:
-        raise
-    except Exception as ex:
-        raise Fail("api: %s" % str(ex)[:70])
-
-
-def yt_iso_dur(s):
-    """PT1M5S -> 65 ثانية"""
-    m = re.match(r"P(?:(\d+)D)?T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?", s or "")
-    if not m:
-        return None
-    d, h, mi, se = [int(x or 0) for x in m.groups()]
-    return d * 86400 + h * 3600 + mi * 60 + se
-
-
-def yt_api_videos(ids):
-    """معلومات فيديو/فيديوهات بالـ IDs"""
-    r = yt_api_get("videos", {"part": "snippet,contentDetails", "id": ",".join(ids)})
-    out = []
-    for it in (r or {}).get("items") or []:
-        sn = it.get("snippet") or {}
-        cd = it.get("contentDetails") or {}
-        th = sn.get("thumbnails") or {}
-        thumb = ((th.get("maxres") or th.get("high") or th.get("medium") or th.get("default") or {}).get("url") or "")
-        out.append({"id": it.get("id") or "", "title": sn.get("title") or "",
-                    "channel": sn.get("channelTitle") or "", "thumb": thumb,
-                    "duration": yt_iso_dur(cd.get("duration") or ""),
-                    "published": (sn.get("publishedAt") or "")[:10]})
-    return out
-
-
-def yt_api_video(vid):
-    items = yt_api_videos([vid])
-    if not items:
-        raise Fail("api: no item")
-    return items[0]
-
-
-def yt_api_search(q, n=5):
-    r = yt_api_get("search", {"part": "snippet", "q": q, "type": "video", "maxResults": n})
-    items, ids = [], []
-    for it in (r or {}).get("items") or []:
-        vid = ((it.get("id") or {}).get("videoId")) or ""
-        if not vid:
-            continue
-        sn = it.get("snippet") or {}
-        th = sn.get("thumbnails") or {}
-        items.append({"id": vid, "title": sn.get("title") or "", "channel": sn.get("channelTitle") or "",
-                      "thumb": ((th.get("medium") or th.get("default") or {}).get("url") or ""), "duration": None})
-        ids.append(vid)
-    if ids:
-        try:
-            full = {x["id"]: x for x in yt_api_videos(ids)}
-            for it in items:
-                d = full.get(it["id"]) or {}
-                it["duration"] = d.get("duration")
-                if not it.get("thumb"):
-                    it["thumb"] = d.get("thumb") or ""
-        except Exception as ex:
-            log.info("yt api durations: %s", str(ex)[:80])
-    return items
-
-
-def yt_search_start(uid):
-    MODE[uid] = "ytsearch"
-    return t(uid, "yt_search_ask"), kb([[B(t(uid, "b_cancel"), "st:yt"), B(t(uid, "b_home"), "m:home")]])
-
-
-def yt_search_input(m, uid):
-    MODE.pop(uid, None)
-    cid = m.chat.id
-    q = (m.text or "").strip()[:120]
-    if not q:
-        bot.send_message(cid, t(uid, "yt_search_empty"))
-        return
-    if not yt_api_ready():
-        bot.send_message(cid, t(uid, "yt_no_key"))
-        return
-    wait = bot.send_message(cid, t(uid, "yt_search_go"))
-    try:
-        items = yt_api_search(q, 5)
-    except Exception as ex:
-        log.info("yt search failed: %s", str(ex)[:120])
-        try:
-            bot.delete_message(cid, wait.message_id)
-        except Exception:
-            pass
-        bot.send_message(cid, t(uid, "yt_search_fail") % e(str(ex)[:90]))
-        return
-    try:
-        bot.delete_message(cid, wait.message_id)
-    except Exception:
-        pass
-    if not items:
-        bot.send_message(cid, t(uid, "yt_search_none"))
-        return
-    n = time.time()
-    for k in [k for k, v in YT_SEARCH.items() if n - v["ts"] > 1800]:
-        YT_SEARCH.pop(k, None)
-    tok = secrets.token_hex(4)
-    YT_SEARCH[tok] = {"uid": uid, "items": items, "ts": n}
-    lines = [t(uid, "yt_search_head") % e(q)]
-    rows = []
-    for i, it in enumerate(items, 1):
-        lines.append("%d. %s\n   <i>%s · %s</i>" % (i, e((it.get("title") or "")[:80]),
-                                                   e((it.get("channel") or "")[:30]),
-                                                   fmt_dur(it.get("duration")) or "?"))
-        rows.append([B("%d. %s" % (i, (it.get("title") or "-")[:40]), "ys:%s:%d" % (tok, i - 1))])
-    rows.append([B(t(uid, "b_home"), "m:home")])
-    bot.send_message(cid, "\n".join(lines), reply_markup=kb(rows))
-
-
-TX["ar"].update({
-    "yt_api_b": "ℹ️ Data API بتنزّل فيديو؟",
-    "yt_api_on": "🔑 مفتاح Data API: متسجل ✅ (بيستخدم للبحث والمعلومات)",
-    "yt_api_off": "🔑 مفتاح Data API: مش متسجل (المعلومات من oEmbed)",
-    "yt_search_b": "🔍 بحث يوتيوب",
-    "yt_search_ask": "🔍 اكتب كلمة البحث عن فيديو يوتيوب:",
-    "yt_search_go": "🔍 ببحث في يوتيوب...",
-    "yt_search_head": "🔍 <b>نتايج البحث عن:</b> %s\n\nدوس على النتيجة عشان يفتح كارت التحميل:",
-    "yt_search_none": "🔍 مفيش نتايج للبحث ده.",
-    "yt_search_fail": "⚠️ البحث فشل: %s",
-    "yt_search_empty": "🔍 اكتب كلمة البحث الأول.",
-    "yt_no_key": "🔑 البحث محتاج مفتاح YouTube Data API في متغير YOUTUBE_API_KEY في الاستضافة.",
-    "yt_api_note": ("ℹ️ <b>دي مش لينكات تحميل</b>\n\n"
-                    "YouTube Data API (googleapis.com/youtube/v3) و developers.google.com/youtube/v3 "
-                    "و iframe_api و studio.youtube.com و takeout.google.com و مكتبات PyPI زي yt-dlp "
-                    "و google-api-python-client: دي حاجات معلومات وتطوير وتصدير بيانات، مش مصادر تنزيل فيديو.\n\n"
-                    "• Data API بترجّع معلومات بس: العنوان، المدة، القناة، الصورة، ونتايج البحث. "
-                    "مفيش فيها أي مسار بينزّل الفيديو، ومفيش API رسمي من يوتيوب للتنزيل.\n"
-                    "• iframe_api = مشغل مدمج في المواقع، studio = استوديو صاحب القناة، takeout = تصدير بيانات حسابك.\n\n"
-                    "التنزيل عندنا من المزوّدين اللي انت مختارهم في الإعدادات (ssyoutube / vidssave / turboscribe) "
-                    "وبعدهم yt-dlp. الـ Data API بتستخدمها هنا للبحث والمعلومات بس."),
-    "yt_api_note_nokey": ("\n\n🔑 لو عايز أشغّل البحث والمعلومات من الـ Data API، حط مفتاح في متغير "
-                          "YOUTUBE_API_KEY في الاستضافة (اختياري — البوت شغال من غيره)."),
-})
-TX["en"].update({
-    "yt_api_b": "ℹ️ Does the Data API download?",
-    "yt_api_on": "🔑 Data API key: set ✅ (used for search and metadata)",
-    "yt_api_off": "🔑 Data API key: not set (metadata comes from oEmbed)",
-    "yt_search_b": "🔍 YouTube search",
-    "yt_search_ask": "🔍 Type what to search for on YouTube:",
-    "yt_search_go": "🔍 Searching YouTube...",
-    "yt_search_head": "🔍 <b>Results for:</b> %s\n\nTap a result to open its download card:",
-    "yt_search_none": "🔍 No results for that search.",
-    "yt_search_fail": "⚠️ Search failed: %s",
-    "yt_search_empty": "🔍 Type a search word first.",
-    "yt_no_key": "🔑 Search needs a YouTube Data API key in the YOUTUBE_API_KEY variable.",
-    "yt_api_note": ("ℹ️ <b>These are not download links</b>\n\n"
-                    "YouTube Data API (googleapis.com/youtube/v3), developers.google.com/youtube/v3, "
-                    "iframe_api, studio.youtube.com, takeout.google.com and PyPI libraries such as yt-dlp "
-                    "and google-api-python-client are metadata, developer and data-export tools, not video download sources.\n\n"
-                    "• The Data API returns information only: title, duration, channel, thumbnail and search results. "
-                    "It has no path that downloads a video, and YouTube has no official download API.\n"
-                    "• iframe_api is an embed player, studio is the creator studio, takeout exports your own data.\n\n"
-                    "Downloads here come from the providers you chose in settings (ssyoutube / vidssave / turboscribe) "
-                    "and then yt-dlp. The Data API is used here for search and metadata only."),
-    "yt_api_note_nokey": ("\n\n🔑 To turn on Data API search and metadata, set a key in the YOUTUBE_API_KEY "
-                          "variable on the host (optional — the bot works without it)."),
-})
-
-TX["ar"]["c_chan"] = "📺 القناة"
-TX["en"]["c_chan"] = "📺 Channel"
 
 # ====================== التشغيل ======================
 def startup_notice():
@@ -4313,7 +3133,7 @@ def main():
             signal.signal(sg, _bye)
         except Exception:
             pass
-    log.info("ELITE DOWNLOAD V5 %s starting", BOT_VERSION)
+    log.info("ELITE DOWNLOAD V4 %s starting", BOT_VERSION)
     bot.infinity_polling(skip_pending=True, timeout=30, long_polling_timeout=30)
 
 if __name__ == "__main__":
