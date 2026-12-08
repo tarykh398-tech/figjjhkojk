@@ -18,6 +18,8 @@ BOT_LINK = "https://t.me/" + BOT_USERNAME
 DEV = "https://t.me/elite_fx_editor"
 BOT_TOKEN = (os.environ.get("BOT_TOKEN", "").strip()
              or "9086596597:AAFs30gtRPSelugHQmMB4FfeoFiFhcO9Btg")
+# Vid Kraken (اختياري): مفتاح الـAPI. لو مش موجود المزوّد بيقفل خالص ومفيش أي رسالة خطأ جديدة.
+VIDKRAKEN_API_KEY = (os.environ.get("f49f203e-70a0-4889-8f92-13f959360c2a", "") or "").strip()
 # رقمك في تليجرام (اختياري): ADMIN_ID=8831078167 أو أكتر من واحد بفاصلة
 ADMIN_IDS = [int(x) for x in re.findall(r"\d{5,}", os.environ.get("ADMIN_ID", ""))]
 DATA_DIR = os.environ.get("DATA_DIR", ".")
@@ -54,6 +56,10 @@ class RedactFormatter(logging.Formatter):
         tok = BOT_TOKEN
         if tok and tok != "PUT_YOUR_BOT_TOKEN_HERE":
             out = out.replace(tok, "***TOKEN***")
+        vk = globals().get("VIDKRAKEN_API_KEY") or ""
+        if len(vk) > 8:
+            out = out.replace(vk, "***VIDKRAKEN_KEY***")
+        out = re.sub(r"(?i)bearer\s+[A-Za-z0-9._\-]{16,}", "Bearer ***", out)
         return re.sub(r"\b\d{6,12}:[A-Za-z0-9_-]{30,}\b", "***TOKEN***", out)
 
 _fmt = RedactFormatter("%(asctime)s %(levelname)s %(message)s")
@@ -1011,6 +1017,14 @@ def download(url, plat, kind, tmp):
 def download_raw(url, plat, kind, tmp):
     if plat == "youtube":
         return yt_download(url, kind, tmp)
+    # Vid Kraken الأول للمنصات اللي بيغطيها، والمزوّدين القديمين احتياطي زي ما هم
+    if plat in VK_PLATS and kind != "thumb" and vk_ready() and yt_on("vidkraken"):
+        try:
+            return vk_client(url, kind, tmp)
+        except Cancelled:
+            raise
+        except Exception as ex:
+            log.info("vidkraken %s: %s", plat, str(ex)[:80])
     if plat == "tiktok":
         try:
             return tikwm(url, kind, tmp)
@@ -1772,7 +1786,7 @@ def run_download(cid, mid, uid, key, kind):
     vip = is_vip(u)
     submit(0 if vip else 1, lambda: do_job(cid, status_mid, uid, key, kind, p))
 
-FINAL_REASONS = ("ig_private", "ig_404", "x_novideo", "audio_fail", "snap_none", "yt_all_fail")
+FINAL_REASONS = ("ig_private", "ig_404", "x_novideo", "audio_fail", "snap_none", "yt_all_fail", "vk_video")
 
 def is_final(ex):
     s_ = str(ex)
@@ -3368,6 +3382,278 @@ def on_text(m):
     handle_links(m, m.text)
 
 # ================================================================
+# ===== Vid Kraken API (YouTube + TikTok / Instagram / Facebook) =====
+# ================================================================
+# Vid Kraken is a paid job API, not a one-shot call:
+#   YouTube        -> POST /api/v2/download        then GET /api/v2/download/{jobId}
+#   TikTok/IG/FB   -> POST /api/v2/client-download then GET /api/v2/client-download/{jobId}
+# The job ends COMPLETED (file URL) or FAILED (errorCode), and only then do we
+# fetch the file. Billing is bandwidth per finished file (20 MB minimum), so a
+# job is only created when this provider actually runs.
+# The key comes from VIDKRAKEN_API_KEY only. Without it nothing here is enabled
+# and the bot behaves exactly as it did before.
+VK_KEY = VIDKRAKEN_API_KEY
+VK_BASE = "https://vidkraken.com/api/v2"
+VK_TIMEOUT = 240            # max seconds to wait for one job
+VK_POLL_FIRST = 2.0
+VK_POLL_MAX = 5.0
+VK_COOL = 600               # pause after the API refuses the key or the balance
+VK_COOL_UNTIL = [0.0]
+VK_FORMATS = {"audio": "audio", "lite": "480", "hd": "720", "best": "1080"}
+VK_PLATS = ("tiktok", "instagram", "facebook")
+# Video-level failures: no other provider can fix them, so stop the chain.
+VK_FINAL = ("AGE_RESTRICTED", "MEMBERS_ONLY", "PAYMENT_REQUIRED", "PRIVATE_VIDEO",
+            "VIDEO_NOT_FOUND", "DRM_PROTECTED", "COPYRIGHTED_MUSIC",
+            "NO_DOWNLOAD_OPT_OUT", "GEO_RESTRICTED")
+
+
+def vk_ready():
+    return bool(VK_KEY)
+
+
+def vk_cooling():
+    return VK_COOL_UNTIL[0] > time.time()
+
+
+def vk_cool(reason):
+    VK_COOL_UNTIL[0] = time.time() + VK_COOL
+    log.warning("vidkraken paused for %ds: %s", VK_COOL, reason)
+
+
+class VKError(Exception):
+    """An answer from the API we have to branch on: code, HTTP status, Retry-After."""
+
+    def __init__(self, code, http, msg="", retry_after=0):
+        super().__init__("%s (http %s)" % (code or "NO_CODE", http))
+        self.code = code or ""
+        self.http = http
+        self.msg = msg or ""
+        self.retry_after = retry_after
+
+
+def vk_headers(idem=None):
+    head = {"Authorization": "Bearer " + VK_KEY,
+            "Accept": "application/json",
+            "User-Agent": "EliteDownload/5"}
+    if idem:
+        head["Idempotency-Key"] = idem
+    return head
+
+
+def vk_retry_after(resp):
+    try:
+        return max(0, int(resp.headers.get("Retry-After") or 0))
+    except Exception:
+        return 0
+
+
+def vk_call(method, path, payload=None, idem=None, timeout=40):
+    """One HTTP call. Raises VKError with the documented code. Never logs the key."""
+    try:
+        r = requests.request(method, VK_BASE + path, json=payload,
+                             headers=vk_headers(idem), timeout=timeout)
+    except requests.Timeout:
+        raise VKError("TIMEOUT", 0, "request timed out")
+    except requests.RequestException as ex:
+        raise VKError("NETWORK", 0, type(ex).__name__)
+    try:
+        data = r.json()
+    except Exception:
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    if r.status_code >= 400:
+        raise VKError(data.get("code"), r.status_code, data.get("error") or "",
+                      vk_retry_after(r))
+    return data
+
+
+def vk_submit(path, payload):
+    """POST a job. One Idempotency-Key per submit, reused by every retry of it,
+    so a dropped connection can never start (and bill) a second job."""
+    idem = secrets.token_hex(16)
+    attempt = 0
+    while True:
+        attempt += 1
+        try:
+            return vk_call("POST", path, payload, idem=idem)
+        except VKError as ex:
+            # 409: our own request is still being processed -> same key, wait.
+            if ex.code == "IDEMPOTENCY_CONFLICT" or ex.http == 409:
+                wait = ex.retry_after or 2
+                if attempt >= 3 or wait > 20:
+                    raise
+                time.sleep(wait)
+                continue
+            # 429: the pending-jobs cap -> honour Retry-After, never spin.
+            if ex.code == "TOO_MANY_PENDING" or ex.http == 429:
+                wait = ex.retry_after or 5
+                if attempt >= 2 or wait > 15:
+                    raise
+                time.sleep(wait)
+                continue
+            # 500/503: their fault, retry the same key with a short backoff.
+            if ex.code in ("INTERNAL_ERROR", "UNAVAILABLE") or ex.http in (500, 502, 503, 504):
+                if attempt >= 3:
+                    raise
+                time.sleep(min(2 * attempt, 6))
+                continue
+            raise
+
+
+def vk_poll(path, job_id, want):
+    """Poll until a terminal status. Polling is free, so this is cheap."""
+    end = time.time() + VK_TIMEOUT
+    delay = VK_POLL_FIRST
+    while time.time() < end:
+        try:
+            data = vk_call("GET", "%s/%s" % (path, job_id), timeout=30)
+        except VKError as ex:
+            if ex.code in ("INTERNAL_ERROR", "UNAVAILABLE") or ex.http in (500, 503):
+                time.sleep(delay)
+                delay = min(delay + 1, VK_POLL_MAX)
+                continue
+            raise
+        status = (data.get("status") or "").upper()
+        pr = data.get("progress") or {}
+        if isinstance(pr.get("percent"), (int, float)):
+            progress(pr["percent"])
+        if status in want:
+            return data
+        time.sleep(delay)
+        delay = min(delay + 1, VK_POLL_MAX)
+    raise VKError("TIMEOUT", 0, "job did not finish in time")
+
+
+def vk_fail(ex, plat):
+    """Turns a VKError into a Fail the provider chain understands."""
+    code, http = ex.code, ex.http
+    if code in ("UNAUTHORIZED", "LIMIT_REACHED") or http in (401, 403):
+        vk_cool(code or http)          # wrong key or empty balance: stop calling
+        return Fail("vidkraken: %s" % (code or http))
+    if code == "VIDEO_NOT_FOUND":
+        return Fail("vidkraken: video not found", user="vk_video")
+    if code == "INVALID_REQUEST":
+        log.info("vidkraken %s: invalid request: %s", plat, ex.msg[:120])
+        return Fail("vidkraken: invalid request")
+    if code == "IDEMPOTENCY_KEY_REUSED":
+        return Fail("vidkraken: idempotency key reused")
+    return Fail("vidkraken: %s" % (code or ("http %s" % http)))
+
+
+def vk_job_fail(code, plat):
+    """A finished job that failed: branch on errorCode, never on the message."""
+    code = (code or "").upper()
+    if code in VK_FINAL:
+        log.info("vidkraken %s: job failed %s", plat, code)
+        return Fail("vidkraken: %s" % code, user="vk_video")
+    return Fail("vidkraken: %s" % (code or "failed"))
+
+
+def vk_ext(actual, kind):
+    a = (actual or "").lower()
+    if a == "audio-mp3":
+        return ".mp3"
+    if a.startswith("audio"):
+        return ".m4a"
+    return ".mp4"
+
+
+def vk_grab(link, tmp, ext, size=0):
+    """Downloads the finished file to tmp, with the bot's usual size guard."""
+    if size and int(size) > MAX_BYTES:
+        raise Fail("big")
+    path = os.path.join(tmp, "vk_%s%s" % (secrets.token_hex(3), ext))
+    fetch(link, path)
+    if not os.path.exists(path) or os.path.getsize(path) < 1024:
+        raise Fail("vidkraken: empty file")
+    return path
+
+
+def vk_pick(links, kind):
+    """Chooses one link from client-download downloadLinks. (url, type) or None."""
+    good = [x for x in (links or []) if isinstance(x, dict) and x.get("url")]
+    if kind == "audio":
+        aud = [x for x in good if x.get("type") == "audio"]
+        if aud:
+            best = max(aud, key=lambda x: int(x.get("audioBitrate") or 0))
+            return best["url"], "audio"
+        vid = [x for x in good if x.get("type") == "video" and x.get("hasAudio")]
+        if vid:
+            small = min(vid, key=lambda x: int(x.get("height") or 0))
+            return small["url"], "video"
+        return None
+    vid = [x for x in good if x.get("type") == "video" and x.get("hasAudio")]
+    if not vid:
+        return None                     # a silent stream is worse than another provider
+    fits = [x for x in vid
+            if not x.get("sizeBytes") or int(x.get("sizeBytes") or 0) <= MAX_BYTES]
+    pool = fits or vid
+    return max(pool, key=lambda x: int(x.get("height") or 0))["url"], "video"
+
+
+def vk_download(url, kind, tmp):
+    """YouTube path: submit a job, poll it, fetch the finished file."""
+    if not vk_ready():
+        raise Fail("vidkraken: no api key")
+    if vk_cooling():
+        raise Fail("vidkraken: paused")
+    fmt = VK_FORMATS.get(kind)
+    if not fmt:
+        raise Fail("vidkraken: unsupported kind")
+    try:
+        sub = vk_submit("/download", {"url": yt_canon(url), "format": fmt})
+        job_id = sub.get("jobId")
+        if not job_id:
+            raise VKError("NO_JOB_ID", 200)
+        final = vk_poll("/download", job_id, ("COMPLETED", "FAILED"))
+    except VKError as ex:
+        raise vk_fail(ex, "youtube")
+    if (final.get("status") or "").upper() != "COMPLETED":
+        raise vk_job_fail(final.get("errorCode"), "youtube")
+    link = final.get("downloadUrl")
+    if not link:
+        raise Fail("vidkraken: no download url")
+    path = vk_grab(link, tmp, vk_ext(final.get("actualFormat"), kind),
+                   int(final.get("fileSize") or 0))
+    log.info("vidkraken youtube: served %s as %s", yt_vid(url) or "?", final.get("actualFormat"))
+    return path, ("audio" if kind == "audio" else "video")
+
+
+def vk_client(url, kind, tmp):
+    """TikTok / Instagram / Facebook path (client-download add-on)."""
+    if not vk_ready() or vk_cooling():
+        raise Fail("vidkraken: off")
+    try:
+        sub = vk_submit("/client-download", {"url": url})
+        job_id = sub.get("jobId")
+        if not job_id:
+            raise VKError("NO_JOB_ID", 200)
+        final = vk_poll("/client-download", job_id, ("SUCCESS", "FAILED"))
+    except VKError as ex:
+        raise vk_fail(ex, "client")
+    if (final.get("status") or "").upper() == "FAILED":
+        raise Fail("vidkraken: " + str(final.get("error") or "failed")[:60])
+    result = final.get("result") or {}
+    picked = vk_pick(result.get("downloadLinks") or [], kind)
+    if not picked:
+        raise Fail("vidkraken: no usable link")
+    link, typ = picked
+    path = vk_grab(link, tmp, ".mp4" if typ == "video" else ".m4a")
+    log.info("vidkraken %s: served %s", urlparse(url).hostname or "?", typ)
+    return path, typ
+
+
+# نصوص Vid Kraken
+TX["ar"]["vk_note"] = ("Vid Kraken بيغطي يوتيوب و TikTok و Instagram و Facebook، "
+                       "وبيستهلك من رصيد الـAPI بتاعك.")
+TX["en"]["vk_note"] = ("Vid Kraken covers YouTube, TikTok, Instagram and Facebook "
+                       "and uses your API balance.")
+TX["ar"]["r_vk_video"] = "الفيديو ده مش متاح للتحميل: خاص، أو محذوف، أو محتاج تسجيل دخول."
+TX["en"]["r_vk_video"] = "This video cannot be downloaded: private, deleted or sign-in only."
+
+
+# ================================================================
 # ========== إضافة V5: تحميل فيديوهات يوتيوب (YouTube) ==========
 # ================================================================
 # الترتيب: مواقع صاحب البوت الأول (بالترتيب اللي هو شايفه في الإعدادات)،
@@ -3377,9 +3663,10 @@ def on_text(m):
 # بهدوء والتالي بيشتغل مكانه، والسبب بيتسجل في اللوج وبيوصل للمطور.
 from urllib.parse import quote, parse_qs
 
-YT_PROVIDERS = ["ssyoutube", "vidssave", "turboscribe", "ytdlp"]
-YT_DESC = {"ssyoutube": "ar.ssyoutube.com", "vidssave": "vidssave.com",
-           "turboscribe": "turboscribe.ai", "ytdlp": "yt-dlp (احتياطي)"}
+YT_PROVIDERS = ["vidkraken", "ssyoutube", "vidssave", "turboscribe", "ytdlp"]
+YT_DESC = {"vidkraken": "vidkraken.com (API)", "ssyoutube": "ar.ssyoutube.com",
+           "vidssave": "vidssave.com", "turboscribe": "turboscribe.ai",
+           "ytdlp": "yt-dlp (احتياطي)"}
 YT_SITES = {
     "ssyoutube": {"get": "https://ar.ssyoutube.com/watch?v={vid}",
                   "post": "https://savefrom.net/analyze/ajax",
@@ -3401,6 +3688,8 @@ def yt_order():
     """ترتيب المزوّدين المحفوظ في قاعدة البيانات"""
     raw = (setting("yt_order") or "").replace(" ", "")
     lst = [x for x in raw.split(",") if x in YT_PROVIDERS]
+    if "vidkraken" in YT_PROVIDERS and "vidkraken" not in lst:
+        lst.insert(0, "vidkraken")      # Vid Kraken is the primary provider
     for p in YT_PROVIDERS:
         if p not in lst:
             lst.append(p)
@@ -3408,6 +3697,8 @@ def yt_order():
 
 
 def yt_on(p):
+    if p == "vidkraken" and not vk_ready():
+        return False            # بلا مفتاح المزوّد مقفول تمامًا: نفس سلوك البوت القديم
     return (setting("yt_on_" + p) or "1") != "0"
 
 
@@ -3621,7 +3912,8 @@ def yt_provider_ytdlp(url, kind, tmp):
         _tl.proxy = None
 
 
-YT_FUNCS = {"ssyoutube": lambda u, k, t_: yt_provider_site("ssyoutube", u, k, t_),
+YT_FUNCS = {"vidkraken": vk_download,
+            "ssyoutube": lambda u, k, t_: yt_provider_site("ssyoutube", u, k, t_),
             "vidssave": lambda u, k, t_: yt_provider_site("vidssave", u, k, t_),
             "turboscribe": lambda u, k, t_: yt_provider_site("turboscribe", u, k, t_),
             "ytdlp": yt_provider_ytdlp}
@@ -3691,7 +3983,7 @@ def yt_info(url):
 def yt_view(uid):
     """شاشة الإعدادات: ترتيب المزوّدين وتشغيل/إيقاف كل واحد"""
     L = lambda k: t(uid, k)
-    order = yt_order()
+    order = [p for p in yt_order() if p != "vidkraken" or vk_ready()]
     lines = [L("yt_head")]
     for i, p in enumerate(order, 1):
         mark = "✅" if yt_on(p) else "⛔"
@@ -3700,6 +3992,8 @@ def yt_view(uid):
                                                   L("yt_st_on") if yt_on(p) else L("yt_st_off"), extra))
     lines.append("\n" + (L("yt_api_on") if yt_api_ready() else L("yt_api_off")))
     lines.append("\n" + L("yt_note"))
+    if vk_ready():
+        lines.append("\n" + L("vk_note"))
     rows = []
     for p in order:
         rows.append([B(("✅ " if yt_on(p) else "⛔ ") + YT_DESC.get(p, p), "st:yt:t:" + p),
